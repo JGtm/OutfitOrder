@@ -1,0 +1,8 @@
+*.asi
+*.obj
+*.exe
+*.lib
+*.exp
+*.log
+*.bin
+release/
