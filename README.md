@@ -5,6 +5,8 @@ wheel, and all the others move. With this mod, outfit 3 stays outfit 3. Story mo
 
 *[Version française](README.fr.md)*
 
+![Outfit 3 is worn. The game shows 3, 1, 2, 4, 5. With Outfit Order, 1, 2, 3, 4, 5](docs/order.png)
+
 | You wear outfit 3 of 5 | What the wheel shows |
 |---|---|
 | The game | **3**, 1, 2, 4, 5 |
@@ -20,8 +22,10 @@ wheel, and all the others move. With this mod, outfit 3 stays outfit 3. Story mo
 
 ## Install
 
-Needs GTA VI 1.0.2.1 and a runner that loads [VISE](https://github.com/letilav0/VISE) plugins. With the game closed, copy
-`outfit_order.asi` to the `plugins` folder, next to `vise_core.dll`. There is nothing to set.
+Needs GTA VI 1.0.2.1 with VODKA and [VISE](https://github.com/letilav0/VISE).
+
+Download the zip from the [releases](https://github.com/JGtm/OutfitOrder/releases). With the game closed, copy its `plugins`
+folder next to `vodka.exe`. There is nothing to set.
 
 To remove it, delete `outfit_order.asi` and `outfit_order.log` from that folder.
 

@@ -20,8 +20,10 @@ objets, et toutes les autres se décalent. Avec ce mod, la tenue 3 reste la tenu
 
 ## Installation
 
-Il faut GTA VI 1.0.2.1 et un lanceur qui charge les plugins [VISE](https://github.com/letilav0/VISE). Jeu fermé, copie
-`outfit_order.asi` dans le dossier `plugins`, à côté de `vise_core.dll`. Il n'y a rien à régler.
+Il faut GTA VI 1.0.2.1 avec VODKA et [VISE](https://github.com/letilav0/VISE).
+
+Télécharge le zip dans les [versions publiées](https://github.com/JGtm/OutfitOrder/releases). Jeu fermé, copie son dossier
+`plugins` à côté de `vodka.exe`. Il n'y a rien à régler.
 
 Pour le retirer, supprime `outfit_order.asi` et `outfit_order.log` de ce dossier.
 
