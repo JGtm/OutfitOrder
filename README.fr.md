@@ -13,19 +13,19 @@ objets, et toutes les autres se décalent. Avec ce mod, la tenue 3 reste la tenu
 ## Trier les tenues
 
 Roue ouverte sur tes tenues, **clique sur le stick droit** pour passer à l'ordre suivant. Son nom s'affiche en haut de l'écran, et
-la tenue choisie reste la même.
+la tenue choisie reste la même. **Jason et Lucia ont chacun leur ordre.**
 
-| `sort` | Ordre |
+| `sort_jason`, `sort_lucia` | Ordre |
 |---|---|
 | `trunk` | Celui du coffre (par défaut) |
 | `name` | Alphabétique |
 | `added` | L'ordre dans lequel tu as mis les tenues au coffre, la plus ancienne d'abord |
 | `worn` | La dernière portée d'abord |
 
-`plugins\OutfitOrder.ini` garde ton choix. Il contient aussi `reverse=1` pour inverser l'ordre, et `stick=0` pour ne pas utiliser
+`plugins\OutfitOrder.ini` garde ton choix. Il contient aussi `reverse_jason=1` et `reverse_lucia=1` pour inverser un ordre, et `stick=0` pour ne pas utiliser
 le stick droit. Un changement dans ce fichier compte dans les deux secondes.
 
-- Le mod note les ajouts et les tenues portées à partir de son installation. Les tenues déjà là partent dans l'ordre du coffre.
+- Le mod note les ajouts et les tenues portées, pour chaque personnage, à partir de son installation. Les tenues déjà là partent dans l'ordre du coffre.
 - Une tenue compte comme portée quand la roue s'ouvre alors que tu la portes.
 - Une tenue sans nom dans le jeu passe à la fin de l'ordre alphabétique.
 
@@ -36,15 +36,27 @@ même dossier :
 
 ```xml
 <section label="Outfit Order">
-  <row label="Ordre des tenues" help="Ordre des tenues du coffre dans la roue. Compte dans les deux secondes."
-       mode="restart" file="OutfitOrder.ini" key="sort" kind="choice" default="trunk">
+  <row label="Tenues de Jason" help="Ordre des tenues du coffre dans la roue. Compte dans les deux secondes."
+       mode="restart" file="OutfitOrder.ini" key="sort_jason" kind="choice" default="trunk">
     <choice value="trunk" label="Coffre" />
     <choice value="name" label="Alphabétique" />
     <choice value="added" label="Date d'ajout" />
     <choice value="worn" label="Dernière portée" />
   </row>
-  <row label="Ordre inversé" help="Retourne l'ordre choisi."
-       mode="restart" file="OutfitOrder.ini" key="reverse" kind="toggle" default="0">
+  <row label="Tenues de Lucia" help="Ordre des tenues du coffre dans la roue. Compte dans les deux secondes."
+       mode="restart" file="OutfitOrder.ini" key="sort_lucia" kind="choice" default="trunk">
+    <choice value="trunk" label="Coffre" />
+    <choice value="name" label="Alphabétique" />
+    <choice value="added" label="Date d'ajout" />
+    <choice value="worn" label="Dernière portée" />
+  </row>
+  <row label="Ordre inversé pour Jason" help="Retourne l'ordre choisi."
+       mode="restart" file="OutfitOrder.ini" key="reverse_jason" kind="toggle" default="0">
+    <choice value="0" label="Non" />
+    <choice value="1" label="Oui" />
+  </row>
+  <row label="Ordre inversé pour Lucia" help="Retourne l'ordre choisi."
+       mode="restart" file="OutfitOrder.ini" key="reverse_lucia" kind="toggle" default="0">
     <choice value="0" label="Non" />
     <choice value="1" label="Oui" />
   </row>

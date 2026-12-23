@@ -80,28 +80,36 @@ int main(int c, char** v) {
     world(); u8 *a = outfit(1, 101), *e = outfit(2, 102), *t = outfit(3, 103), *z = outfit(4, 104), *n = outfit(5, 0), *g = garment(77), *s = story(); int* sel = (int*)&g_stack[200];
     std::vector<u8*> trunk = {s, a, e, g, t, z, n};
     check("coffre : ordre inchange", opens(trunk, 4) == "h 1 2 g 3 4 5 " && *sel == 4);
-    ticks(1300); ini(dir, "# garde ce commentaire\r\nsort=name ; ici\r\nreverse=0\r\nautre=1\r\n");
+    ticks(1300); ini(dir, "# garde ce commentaire\r\nsort_jason=name ; ici\r\nreverse_jason=0\r\nautre=1\r\n");
     check("alphabetique (accents, 2 avant 10, sans nom a la fin)", opens(trunk, 4) == "h 2 3 g 1 4 5 " && *sel == 2);
     check("la roue ouverte garde la tenue choisie", selected() == 3);
-    ini(dir, "# garde ce commentaire\r\nsort=name\r\nreverse=1\r\nautre=1\r\n"); check("menu, roue ouverte : inverse", wheel() == "h 4 1 g 3 2 5 " && selected() == 3);
-    ini(dir, "# garde ce commentaire\r\nsort=name\r\nreverse=0\r\nautre=1\r\n");
-    trunk = {s, a, z, g, t, e, n}; opens(trunk, 1); ini(dir, "# garde ce commentaire\r\nsort=added\r\nreverse=0\r\nautre=1\r\n");
+    ini(dir, "# garde ce commentaire\r\nsort_jason=name\r\nreverse_jason=1\r\nautre=1\r\n"); check("menu, roue ouverte : inverse", wheel() == "h 4 1 g 3 2 5 " && selected() == 3);
+    ini(dir, "# garde ce commentaire\r\nsort_jason=name\r\nreverse_jason=0\r\nautre=1\r\n");
+    trunk = {s, a, z, g, t, e, n}; opens(trunk, 1); ini(dir, "# garde ce commentaire\r\nsort_jason=added\r\nreverse_jason=0\r\nautre=1\r\n");
     check("date d'ajout : place dans le coffre sans effet", wheel() == "h 1 2 g 3 4 5 ");
     { std::vector<u8*> less = {s, a, z, g, t, n}; opens(less, 1); std::string back = opens(trunk, 1); check("tenue retiree puis remise : la plus recente", back == "h 1 3 g 4 5 2 "); }
     auto click = [&] { *buttons = 0x80; ticks(100); *buttons = 0; ticks(60); };
     click(); check("clic : derniere portee, la plus recente d'abord", wheel() == "h 1 3 g 4 5 2 " || wheel().substr(0, 6) == "h 1 3 ");
     check("clic : meme tenue choisie", selected() == 1);
-    { vise_draw_api_v1 d = {}; d.size = sizeof d; d.viewport_width = 1920; d.viewport_height = 1200; d.draw_rect = dr; d.draw_text_px = dt; d.measure_text_px = mt; g_hud(0, &d); check("message a l'ecran", g_drawn == "Outfits: Last worn"); }
+    { vise_draw_api_v1 d = {}; d.size = sizeof d; d.viewport_width = 1920; d.viewport_height = 1200; d.draw_rect = dr; d.draw_text_px = dt; d.measure_text_px = mt; g_hud(0, &d); check("message a l'ecran", g_drawn == "Jason: Last worn"); }
     click(); check("clic : retour au coffre", wheel() == "h 1 4 g 3 2 5 ");
-    { std::vector<u8> f = load((dir + "OutfitOrder.ini").c_str()); check("reglage enregistre, le reste du fichier garde", std::string(f.begin(), f.end()) == "# garde ce commentaire\r\nsort=trunk\r\nreverse=0\r\nautre=1\r\n"); }
-    { FILE* f = fopen((dir + "OutfitOrder.ini").c_str(), "wb"); fputs("sort=worn\r\nreverse=1\r\n", f); fclose(f); click(); check("reglage change juste avant le clic : pris en compte", wheel() == "h 5 2 g 3 4 1 "); ini(dir, "sort=trunk\r\nreverse=0\r\n"); }
+    { std::vector<u8> f = load((dir + "OutfitOrder.ini").c_str()); check("reglage enregistre, le reste du fichier garde", std::string(f.begin(), f.end()) == "# garde ce commentaire\r\nsort_jason=trunk\r\nreverse_jason=0\r\nautre=1\r\n"); }
+    { FILE* f = fopen((dir + "OutfitOrder.ini").c_str(), "wb"); fputs("sort_jason=worn\r\nreverse_jason=1\r\n", f); fclose(f); click(); check("reglage change juste avant le clic : pris en compte", wheel() == "h 5 2 g 3 4 1 "); ini(dir, "sort_jason=trunk\r\nreverse_jason=0\r\n"); }
     *buttons = 0x80; ticks(400); *buttons = 0; ticks(60); check("bouton maintenu : un seul changement", wheel() == "h 3 4 g 1 2 5 " || wheel() == "h 2 3 g 1 4 5 ");
     at<u8>(g_wheel, 0x18) = 0; std::string was = wheel(); click(); check("roue fermee : le clic ne fait rien", wheel() == was);
     at<u8>(g_wheel, 0x18) = 1; *(u64*)(g_wheel + O + 0x38) = 0; click(); check("roue remplacee : le clic ne fait rien", wheel() == was);
     { u64 res = 0, args[2] = {0x1234567, 0x10}; Call k = {args, &res, 2}; g_detour(&k); args[1] = (u64)sel; g_detour(&k); args[0] = (u64)obj(); g_detour(&k); check("adresses fausses : aucun plantage", res == 32); }
     { std::vector<u8*> one = {s, a}; check("une seule tenue : inchangee", opens(one, 1) == "h 1 "); std::vector<u8*> many; for (int i = 0; i < 30; i++) many.push_back(outfit(1000 - i, 0)); check("30 tenues", items((opens(many, 0), (u8*)at<u64>(g_slot, 0))).size() == 30); }
-    g_who = 0xD058819F; ticks(1200); ini(dir, "sort=added\nreverse=1\n"); opens({z, t, a}, 0); check("Lucia a ses propres dates, inversees", keys((u8*)at<u64>(g_slot, 0)) == "1 3 4 ");
-    ticks(1200); { std::vector<u8> f = load((dir + "outfit_order_history.txt").c_str()); std::string x(f.begin(), f.end()); check("dates enregistrees pour les deux", x.find("072B3FF4 00000002") != std::string::npos && x.find("D058819F 00000004") != std::string::npos); }
+    // ---- each character has their own order ----
+    { auto open = [&](u32 who) { g_who = who; ticks(60); return opens({z, t, a, e}, 0); }; const u32 J = 0x072B3FF4, L = 0xD058819F;
+      *(u64*)(g_wheel + O + 0x38) = (u64)g_src; ini(dir, "sort_jason=name\r\nreverse_jason=0\r\nsort_lucia=trunk\r\nreverse_lucia=0\r\n");
+      check("Jason alphabetique, Lucia coffre", open(J) == "2 3 1 4 " && open(L) == "4 3 1 2 ");
+      click(); check("clic de Lucia : son tri change", wheel() == "2 3 1 4 "); check("celui de Jason ne bouge pas", open(J) == "2 3 1 4 ");
+      open(L); click(); click(); check("Lucia fait le tour, Jason toujours alphabetique", open(J) == "2 3 1 4 ");
+      std::vector<u8> f = load((dir + "OutfitOrder.ini").c_str()); check("chacun sa ligne dans le fichier", std::string(f.begin(), f.end()) == "sort_jason=name\r\nreverse_jason=0\r\nsort_lucia=worn\r\nreverse_lucia=0\r\n");
+      ini(dir, "sort_jason=trunk\r\nreverse_jason=0\r\nsort_lucia=trunk\r\nreverse_lucia=1\r\n"); check("inverse pour Lucia seulement", open(J) == "4 3 1 2 " && open(L) == "2 1 3 4 ");
+      g_who = 0; ticks(60); std::string w = opens({z, t, a, e}, 0); click(); check("personnage inconnu : ordre du coffre, clic sans effet", w == "4 3 1 2 " && wheel() == w); g_who = L; ticks(1200); }
+    { std::vector<u8> f = load((dir + "outfit_order_history.txt").c_str()); std::string x(f.begin(), f.end()); check("dates separees dans l'historique", x.find("072B3FF4 00000002") != std::string::npos && x.find("D058819F 00000004") != std::string::npos && x.find("D058819F 00000005") == std::string::npos); }
     memcpy(b, o.data(), o.size()); Sleep(7500); check("script recharge : tout est remis", !memcmp(b, want.data(), o.size()));
     printf("%d echec(s)\n", bad); return bad;
 }

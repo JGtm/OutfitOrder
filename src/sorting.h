@@ -17,13 +17,16 @@ static vise_handle_t g_tick = {0, 0}, g_hud = {0, 0}, g_hook = {0, 0};
 static SRWLOCK g_lock = SRWLOCK_INIT;  // everything below: read and changed by the script's thread and VISE's tick
 struct Lock { Lock() { AcquireSRWLockExclusive(&g_lock); } ~Lock() { ReleaseSRWLockExclusive(&g_lock); } };
 
-static Sort g_sort = TRUNK; static bool g_reverse = false, g_stick = true;
+struct Choice { Sort sort; bool reverse; };
+static Choice g_choice[3]; static bool g_stick = true;  // Jason's, Lucia's, and the order of the trunk until the game says who is played
 static Layout g_layout; static bool g_known = false;
 static Wheel g_wheel = {}; static bool g_has_wheel = false, g_again = false;  // again: sort the open wheel at the next tick
 static std::vector<u32> g_trunk;                      // keys, in the order of the trunk
 static std::map<u32, std::string> g_names;            // label -> text ("" once looked for and not found)
 static std::vector<u32> g_ask;                        // labels to look for
 static std::map<u32, History> g_past; static std::map<u32, u32> g_last_worn; static u32 g_clock = 0, g_who = 0; static bool g_save = false;
+static const char* const WHO[2] = {"jason", "lucia"};
+static int who() { return g_who == 0x072B3FF4 ? 0 : g_who == 0xD058819F ? 1 : 2; }
 
 static vise_str_view_t view(const char* s) { return {s, strlen(s)}; }
 static bool native(u64 id, std::initializer_list<u64> a, u64* out) {  // game thread
@@ -59,26 +62,31 @@ static void settings() {  // at start, then when the file changes (the native se
     std::string p = path(INI); u64 s = stamp(p);
     if (!s) {
         if (g_ini) return;  // being replaced, or removed: the last values stay
-        write_file(p, "# Outfit Order. Changes apply within two seconds.\r\n"
-                      "# sort: trunk (the order of the trunk), name, added (when it was put in the trunk), worn (last worn first)\r\nsort=trunk\r\n"
-                      "# reverse: 1 turns the order around\r\nreverse=0\r\n"
-                      "# stick: 1 = clicking the right stick on the wheel goes to the next sort\r\nstick=1\r\n");
+        write_file(p, "# Outfit Order. Changes apply within two seconds. Jason and Lucia each have their own order.\r\n"
+                      "# sort: trunk (the order of the trunk), name, added (when it was put in the trunk), worn (last worn first)\r\nsort_jason=trunk\r\nsort_lucia=trunk\r\n"
+                      "# reverse: 1 turns the order around\r\nreverse_jason=0\r\nreverse_lucia=0\r\n"
+                      "# stick: 1 = clicking the right stick on the wheel goes to the next sort, for the character being played\r\nstick=1\r\n");
         g_ini = stamp(p); return;
     }
     if (s == g_ini) return;
-    g_ini = s; Sort was = g_sort; bool rev = g_reverse;
+    g_ini = s; Choice was = g_choice[who()];
     each_line(read_file(p), [](const std::string& l) {
         std::string k, v; if (!line_value(l, &k, &v)) return;
-        if (k == "sort") { for (int i = 0; i < SORTS; i++) if (v == WORDS[i]) g_sort = (Sort)i; }
-        else if (k == "reverse" && (v == "0" || v == "1")) g_reverse = v == "1"; else if (k == "stick" && (v == "0" || v == "1")) g_stick = v == "1";
+        for (int w = 0; w < 2; w++) {
+            if (k == std::string("sort_") + WHO[w]) { for (int i = 0; i < SORTS; i++) if (v == WORDS[i]) g_choice[w].sort = (Sort)i; }
+            if (k == std::string("reverse_") + WHO[w] && (v == "0" || v == "1")) g_choice[w].reverse = v == "1";
+        }
+        if (k == "stick" && (v == "0" || v == "1")) g_stick = v == "1";
     });
-    if (was != g_sort || rev != g_reverse) g_again = true;
-    say("settings: sort=%s reverse=%d stick=%d", WORDS[g_sort], g_reverse, g_stick);
+    if (was.sort != g_choice[who()].sort || was.reverse != g_choice[who()].reverse) g_again = true;
+    for (int w = 0; w < 2; w++) say("settings: %s sort=%s reverse=%d", WHO[w], WORDS[g_choice[w].sort], g_choice[w].reverse);
+    if (!g_stick) say("settings: right stick off");
 }
-static void save_sort() {  // only the line sort= changes
+static void save_sort() {  // only the line of the character being played changes
+    const std::string name = std::string("sort_") + WHO[who()], now = name + "=" + WORDS[g_choice[who()].sort];
     std::string p = path(INI), t = read_file(p), r; bool done = false; if (t.empty() && stamp(p)) { say("settings: could not read OutfitOrder.ini, sort not saved"); return; }
-    each_line(t, [&](std::string l) { std::string k, v; if (line_value(l, &k, &v) && k == "sort") { if (done) return; done = true; l = std::string("sort=") + WORDS[g_sort] + (l.back() == '\r' ? "\r" : ""); } r += l + "\n"; });
-    if (!done) r += std::string("sort=") + WORDS[g_sort] + "\r\n";
+    each_line(t, [&](std::string l) { std::string k, v; if (line_value(l, &k, &v) && k == name) { if (done) return; done = true; l = now + (l.back() == '\r' ? "\r" : ""); } r += l + "\n"; });
+    if (!done) r += now + "\r\n";
     if (write_file(p, r)) g_ini = stamp(p); else say("settings: could not write OutfitOrder.ini");
 }
 static const char PAST[] = "outfit_order_history.txt";
@@ -120,7 +128,7 @@ static void on_list(u64 list, u64 selected) {  // the script has just listed the
     if (g_who) g_save |= note(g_past[g_who], &g_clock, g_trunk, worn, &g_last_worn[g_who]);
     need_names(v);
     if (told < 3) { told++; say("sorting: %d items, %d outfits, selected %d, character %08X", li.count, (int)v.size(), sel, g_who); for (const Outfit& o : v) { auto n = g_names.find(o.label); say("  %d: %08X label %08X \"%s\"", o.place, o.key, o.label, n == g_names.end() ? "?" : n->second.c_str()); } }
-    order(v, g_sort, g_reverse, g_trunk, g_names, g_past[g_who]);
+    order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)selected = now;
     bool had = g_has_wheel; g_has_wheel = find_wheel(selected, g_layout, owner, &g_wheel);
     if (g_has_wheel != had || told == 1) say(g_has_wheel ? "sorting: wheel found, the right stick can change the order" : "sorting: wheel not found, the right stick does nothing");
@@ -133,7 +141,7 @@ static bool wheel_open() {
 static bool sort_open_wheel() {
     List li; int sel; u64 at = g_wheel.slot + g_layout.object + 8; if (!read_list(g_wheel.list, g_layout, &li) || !get(at, &sel)) return false;
     std::vector<Outfit> v = outfits(li, g_layout, 0); if (v.empty()) return false;
-    order(v, g_sort, g_reverse, g_trunk, g_names, g_past[g_who]);
+    order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)at = now;
     return true;
 }
@@ -145,12 +153,12 @@ static void my_native(Call* c) {  // the game calls it without arguments: only o
 }
 
 // ---- message on screen ----
-static volatile LONG g_shown = -1, g_french = 0; static volatile LONG64 g_until = 0;  // shown: sort * 2 + reverse
-static void show() { InterlockedExchange(&g_shown, g_sort * 2 + g_reverse); InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + 1800); }
+static volatile LONG g_shown = -1, g_french = 0; static volatile LONG64 g_until = 0;  // shown: the character, the sort and reverse in one number
+static void show() { const Choice& c = g_choice[who()]; InterlockedExchange(&g_shown, who() * SORTS * 2 + c.sort * 2 + c.reverse); InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + 1800); }
 static void VISE_CALL on_hud(void*, const vise_draw_api_v1* d) {
     LONG s = g_shown; if (s < 0 || (LONG64)GetTickCount64() > g_until || !d || d->size < DRAW_NEEDS || d->viewport_height < 1) return;
     static const char* const T[2][SORTS] = {{"Trunk order", "Alphabetical", "Date added", "Last worn"}, {"Ordre du coffre", "Alphab\xC3\xA9tique", "Date d'ajout", "Derni\xC3\xA8re port\xC3\xA9" "e"}};
-    std::string t = std::string(g_french ? "Tenues : " : "Outfits: ") + T[g_french ? 1 : 0][s / 2] + (s % 2 ? g_french ? " (invers\xC3\xA9)" : " (reversed)" : "");
+    std::string t = std::string(s / (SORTS * 2) ? "Lucia" : "Jason") + (g_french ? " : " : ": ") + T[g_french ? 1 : 0][s / 2 % SORTS] + (s % 2 ? g_french ? " (invers\xC3\xA9)" : " (reversed)" : "");
     float size = d->viewport_height * 0.026f, w = 0, h = 0, x = d->viewport_width / 2, y = d->viewport_height * 0.06f;
     vise_str_view_t v = {t.data(), t.size()}; d->measure_text_px(d->ctx, v, size, VISE_TEXT_WEIGHT_SEMIBOLD, &w, &h);
     d->draw_rect(d->ctx, x - w / 2 - size * 0.7f, y - size * 0.4f, w + size * 1.4f, h + size * 0.8f, 0, 0, 0, 0.65f, size * 0.25f);
@@ -178,10 +186,10 @@ static void hook_native() {
 static void tick() {
     static ULONGLONG slow = 0; static bool down = true; ULONGLONG now = GetTickCount64();
     hook_native();
+    u64 played; if (native(N_CHARACTER, {0}, &played)) g_who = (u32)played;  // every time: the outfits of one must never count for the other
     bool open = wheel_open();
     if (now - slow >= 1000) {
         slow = now; u64 v;
-        if (native(N_CHARACTER, {0}, &v)) g_who = (u32)v;
         if (native(N_LANGUAGE, {}, &v)) g_french = (u32)v == joaat("fr") || (u32)v == joaat("fr-fr");
         settings(); typed_names();
         if (g_save) { g_save = false; save_history(); }
@@ -191,12 +199,12 @@ static void tick() {
         bool ok = native(N_LABEL, {k, (u64)t, sizeof t}, &n) && n && n < sizeof t; t[sizeof t - 1] = 0; g_names[k] = ok ? t : ""; g_again = true;
         static int told = 0; if (told++ < 40) say("name %08X: \"%s\"", k, g_names[k].c_str());
     }
-    if (open && g_stick) {
+    if (open && g_stick && who() < 2) {
         bool d = stick_down();
         if (d && !down) {
             settings();  // a change made just now, before the file is written again
-            Sort was = g_sort; g_sort = (Sort)((g_sort + 1) % SORTS);
-            if (sort_open_wheel()) { show(); say("right stick: sort=%s", WORDS[g_sort]); save_sort(); g_again = false; } else g_sort = was;  // no trunk in this wheel
+            Sort& sort = g_choice[who()].sort; const Sort was = sort; sort = (Sort)((sort + 1) % SORTS);
+            if (sort_open_wheel()) { show(); say("right stick: %s sort=%s", WHO[who()], WORDS[sort]); save_sort(); g_again = false; } else sort = was;  // no trunk in this wheel
         }
         down = d;
     } else down = true;  // held before the wheel opened: does not count

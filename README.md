@@ -15,19 +15,19 @@ wheel, and all the others move. With this mod, outfit 3 stays outfit 3. Story mo
 ## Sorting
 
 With the wheel open on your outfits, **click the right stick** to go to the next order. The name of the order shows at the top of
-the screen, and the selected outfit stays selected.
+the screen, and the selected outfit stays selected. **Jason and Lucia each have their own order.**
 
-| `sort` | Order |
+| `sort_jason`, `sort_lucia` | Order |
 |---|---|
 | `trunk` | The order of the trunk (default) |
 | `name` | Alphabetical |
 | `added` | The order in which you put the outfits in the trunk, oldest first |
 | `worn` | Last worn first |
 
-`plugins\OutfitOrder.ini` keeps the choice. It also has `reverse=1` to turn the order around, and `stick=0` to turn the right
+`plugins\OutfitOrder.ini` keeps the choices. It also has `reverse_jason=1` and `reverse_lucia=1` to turn an order around, and `stick=0` to turn the right
 stick off. Changes to the file apply within two seconds.
 
-- The mod notes when outfits are added and worn from the day it is installed. Outfits already there start in the order of the
+- The mod notes when outfits are added and worn, for each character, from the day it is installed. Outfits already there start in the order of the
   trunk.
 - An outfit counts as worn when the wheel opens while you are wearing it.
 - An outfit without a name in the game comes last in alphabetical order.
@@ -38,15 +38,27 @@ With Native Settings 0.2.2 or later, add this section to a `tab` of `NativeSetti
 
 ```xml
 <section label="Outfit Order">
-  <row label="Outfit order" help="Order of the trunk outfits in the wheel. Applies within two seconds."
-       mode="restart" file="OutfitOrder.ini" key="sort" kind="choice" default="trunk">
+  <row label="Jason's outfits" help="Order of the trunk outfits in the wheel. Applies within two seconds."
+       mode="restart" file="OutfitOrder.ini" key="sort_jason" kind="choice" default="trunk">
     <choice value="trunk" label="Trunk" />
     <choice value="name" label="Alphabetical" />
     <choice value="added" label="Date added" />
     <choice value="worn" label="Last worn" />
   </row>
-  <row label="Reversed order" help="Turns the chosen order around."
-       mode="restart" file="OutfitOrder.ini" key="reverse" kind="toggle" default="0">
+  <row label="Lucia's outfits" help="Order of the trunk outfits in the wheel. Applies within two seconds."
+       mode="restart" file="OutfitOrder.ini" key="sort_lucia" kind="choice" default="trunk">
+    <choice value="trunk" label="Trunk" />
+    <choice value="name" label="Alphabetical" />
+    <choice value="added" label="Date added" />
+    <choice value="worn" label="Last worn" />
+  </row>
+  <row label="Reversed for Jason" help="Turns the chosen order around."
+       mode="restart" file="OutfitOrder.ini" key="reverse_jason" kind="toggle" default="0">
+    <choice value="0" label="No" />
+    <choice value="1" label="Yes" />
+  </row>
+  <row label="Reversed for Lucia" help="Turns the chosen order around."
+       mode="restart" file="OutfitOrder.ini" key="reverse_lucia" kind="toggle" default="0">
     <choice value="0" label="No" />
     <choice value="1" label="Yes" />
   </row>
