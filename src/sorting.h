@@ -123,7 +123,8 @@ static void on_list(u64 list, u64 selected) {  // the script has just listed the
         g_known = true; say("sorting: list recognised (fields at +%d, items at +%d)", g_layout.object, g_layout.array);
     }
     if (!read_list(list, g_layout, &li)) return;
-    std::vector<Outfit> v = outfits(li, g_layout, &owner); if (v.empty()) return;
+    std::vector<Outfit> v = outfits(li, g_layout, &owner);
+    if (v.empty()) { static int few = 0; if (few++ < 3) say("sorting: %d items, fewer than two outfits: nothing to sort", li.count); return; }
     u32 worn = 0; g_trunk.clear(); for (const Outfit& o : v) { g_trunk.push_back(o.key); if (o.place == sel) worn = o.key; }
     if (g_who) g_save |= note(g_past[g_who], &g_clock, g_trunk, worn, &g_last_worn[g_who]);
     need_names(v);

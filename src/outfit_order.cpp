@@ -23,7 +23,7 @@ static const u64 STEP = 0x100000;                 // scripts are loaded at multi
 static const u64 AT = 0x180 + 0x22E92F;           // the function that lists the outfits: script base + AT
 static const unsigned LEN = 0x5B8;
 static const u64 WHOLE = 0x8CC9BF7ACE7D84C2ULL, FIRST16 = 0x3507932A684A2D12ULL;  // FNV-1a 64 of the original function, and of its start
-static const u64 KEPT = 0xC5DD4279CEBDF085ULL, SORTED = 0xFDC7EB9DB95093DBULL;    // once the order is kept, then once we are also asked to sort
+static const u64 KEPT = 0xC5DD4279CEBDF085ULL, SORTED = 0x35BB5692D456B473ULL;    // once the order is kept, then once we are also asked to sort
 struct Site { unsigned pos; u8 was[3], now[3]; }; // "load the list position" becomes "jump to: add at the end"
 static const Site g_sites[2] = {
     {0x22EB8B - 0x22E92F, {0xDC, 0x32, 0xA4}, {0x69, 0x19, 0x80}},
@@ -31,7 +31,7 @@ static const Site g_sites[2] = {
 };
 // After the loop: "jump to ASK". ASK (in the unused "insert at 0"): native(list, &selected), drop the result, the test that was there, jump back.
 static const unsigned ASK_AT = 0x22EB8E - 0x22E92F, HOP_AT = 0x22EDB3 - 0x22E92F;
-static const u8 ASK[30] = {0xB7,0x8C,0xAA,0x01,0xF4,0x10,0x1F,0xCD,0xE5,0x69,0x2F,0x99,0x0B,0xB5,0x80,0x1E,0x56,0x3B,0xE3,0x21,0xC8,0x5E,0xA7,0xB6,0x2C,0x95,0xFA,0x5E,0xA7,0xB6};
+static const u8 ASK[30] = {0xB7,0x8C,0xAA,0x01,0xF4,0x10,0x1F,0xCD,0xE5,0x69,0x67,0x99,0x0B,0xB5,0x80,0x1E,0x56,0x3B,0xE3,0x21,0xC8,0x5E,0xA7,0xB6,0x2C,0x95,0xFA,0x5E,0xA7,0xB6};
 static const u8 HOP[6] = {0x2C,0x95,0x18,0x45,0x3C,0x2D};
 
 static char g_dir[MAX_PATH], g_log[MAX_PATH + 32];
@@ -128,7 +128,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         s = strstr(g_dir, "\\.vise-hot\\"); if (s) s[1] = 0;  // VISE's plugin watch loads a copy from there
         HMODULE self; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, g_dir, &self);  // the game can still be in our hook: never unloaded
         snprintf(g_log, sizeof g_log, "%soutfit_order.log", g_dir);
-        remove(g_log); say("Outfit Order 0.2.0 loaded");
+        remove(g_log); say("Outfit Order 0.2.2 loaded");
         load_history(); settings();
         if (HANDLE t = CreateThread(0, 0, worker, 0, 0, 0)) CloseHandle(t);
     }
@@ -138,7 +138,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
 // VISE calls this right after loading the plugin. Never refuses: without what sorting needs, the outfits still keep their place.
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
-    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Outfit Order"), view("0.2.0"), view("JGtm")};
+    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Outfit Order"), view("0.2.2"), view("JGtm")};
     start_sorting(host);
     return VISE_OK;
 }

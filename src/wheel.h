@@ -41,7 +41,15 @@ static std::vector<Outfit> outfits(const List& li, const Layout& l, Fields* owne
     if (owner) *owner = f[best];
     return r;
 }
+// As read in the game on 24 December 2026: every object starts with its type; an array has its type, its length, two more numbers and the type of its items.
+static const Layout GAME = {8, 40};
+static bool game_layout(u64 list) {
+    List li; int length; Fields f; if (!read_list(list, GAME, &li) || !get(li.items - GAME.array + 8, &length) || length < li.count || length > 4096) return false;
+    for (u64 p : li.all) if (!get(p + GAME.object, &f.q0)) return false;
+    return true;
+}
 static bool find_layout(u64 list, Layout* l) {  // false if none fits, or more than one
+    if (game_layout(list)) { *l = GAME; return true; }
     int found = 0; Layout at = {0, 0};
     for (int o = 0; o <= 24; o += 8) for (int a = 0; a <= 32; a += 8) {
         Layout t = {o, a}; List li; if (!read_list(list, t, &li) || outfits(li, t, 0).size() < 2) continue;

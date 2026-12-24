@@ -75,9 +75,12 @@ int main(int c, char** v) {
     check("sans l'accroche : seulement l'ordre garde", !memcmp(b, want.data(), o.size()));
     ticks(3500); check("accroche posee apres deux refus", g_detour != 0); if (!g_detour) return 1;
     Sleep(1200); memcpy(&want[F], sorted.data(), sorted.size()); check("puis le script demande le tri, rien d'autre ne change", !memcmp(b, want.data(), o.size()));
+    // The game itself calls the native at 0x133D43: ours must name the same one, or the game crashes when the wheel opens.
+    check("l'appel ajoute vise la meme native que le jeu", !memcmp(b + 0x180 + 0x22EB95, b + 0x180 + 0x133D43, 5) && b[0x180 + 0x133D43] == 0xCD);
     { u64 res = 0, junk[2] = {1, 2}; Call k = {junk, &res, 0}; g_detour(&k); check("appel normal du jeu : 32, rien d'autre", res == 32); }
 
     world(); u8 *a = outfit(1, 101), *e = outfit(2, 102), *t = outfit(3, 103), *z = outfit(4, 104), *n = outfit(5, 0), *g = garment(77), *s = story(); int* sel = (int*)&g_stack[200];
+    { std::vector<u8*> three = {garment(71), garment(72), garment(73)}; u8* l = list(three); *sel = 1; u64 res = 0, k2[2] = {(u64)l, (u64)sel}; Call k = {k2, &res, 2}; g_detour(&k); check("coffre sans tenue, trois accessoires : rien ne change", items(l) == three && *sel == 1 && res == 32); }
     std::vector<u8*> trunk = {s, a, e, g, t, z, n};
     check("coffre : ordre inchange", opens(trunk, 4) == "h 1 2 g 3 4 5 " && *sel == 4);
     ticks(1300); ini(dir, "# garde ce commentaire\r\nsort_jason=name ; ici\r\nreverse_jason=0\r\nautre=1\r\n");
