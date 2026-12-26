@@ -1,11 +1,11 @@
 # Outfit Order
 
-**Tes tenues du coffre restent à leur place.** Dans GTA VI, la tenue portée saute en première position de la roue des
+**Les tenues du coffre restent à leur place.** Dans GTA VI, la tenue portée saute en première position de la roue des
 objets, et toutes les autres se décalent. Avec ce mod, la tenue 3 reste la tenue 3. Mode histoire uniquement.
 
 *[English version](README.md)*
 
-| Tu portes la tenue 3 sur 5 | Ce que montre la roue |
+| Avec la tenue 3 portée, sur 5 tenues | Ce que montre la roue |
 |---|---|
 | Le jeu | **3**, 1, 2, 4, 5 |
 | Avec Outfit Order | 1, 2, **3**, 4, 5 |
@@ -13,23 +13,23 @@ objets, et toutes les autres se décalent. Avec ce mod, la tenue 3 reste la tenu
 ## À savoir
 
 - La roue s'ouvre toujours sur la tenue portée.
-- L'ordre est celui du coffre. Le jeu range une nouvelle tenue à la première place vide : si tu retires la tenue 2 puis en
-  ajoutes une autre, la nouvelle prend la deuxième place.
-- Seul l'affichage change. Ta sauvegarde et les fichiers du jeu ne sont pas modifiés, et tu peux retirer le mod à tout moment.
+- L'ordre est celui du coffre. Le jeu range une nouvelle tenue à la première place vide : si la tenue 2 est retirée puis
+  qu'une autre est ajoutée, la nouvelle prend la deuxième place.
+- Seul l'affichage change. La sauvegarde et les fichiers du jeu ne sont pas modifiés, et le mod peut être retiré à tout moment.
 - Il ne change ni la garde-robe, ni le nombre de tenues du coffre.
 
 ## Installation
 
 Il faut GTA VI 1.0.2.1 avec VODKA et [VISE](https://github.com/letilav0/VISE).
 
-Télécharge le zip dans les [versions publiées](https://github.com/JGtm/OutfitOrder/releases). Jeu fermé, copie son dossier
+Télécharger le zip dans les [versions publiées](https://github.com/JGtm/OutfitOrder/releases). Jeu fermé, copier son dossier
 `plugins` à côté de `vodka.exe`. Il n'y a rien à régler.
 
-Pour le retirer, supprime `outfit_order.asi` et `outfit_order.log` de ce dossier.
+Pour le retirer, supprimer `outfit_order.asi` et `outfit_order.log` de ce dossier.
 
 ## Si cela ne marche pas
 
-Ouvre `plugins\outfit_order.log`. « checked OK » veut dire que la correction est en place. Si le script du jeu n'est pas
+Ouvrir `plugins\outfit_order.log`. « checked OK » veut dire que la correction est en place. Si le script du jeu n'est pas
 celui que le mod connaît (autre version du jeu, ou autre mod au même endroit), le mod ne change rien et le dit.
 
 ## Fonctionnement
