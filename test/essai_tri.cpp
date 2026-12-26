@@ -25,7 +25,9 @@ static vise_status_t VISE_CALL reg_hook(void*, const vise_hook_desc_v1* d, vise_
 static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
     c->return_count = 1; c->returns[0] = 0;
     if (id == 0x6BB683FC651CCE47ULL) c->returns[0] = g_who;
-    if (id == 0x5649534554584C47ULL) { const char* t = c->args[0] == 101 ? "Tenue 10" : c->args[0] == 102 ? "\xC3\x89t\xC3\xA9" : c->args[0] == 103 ? "tenue 2" : c->args[0] == 104 ? "Zorro" : ""; strcpy((char*)c->args[1], t); c->returns[0] = strlen(t); }
+    if (id == 0xD8FB6FBC27A4DA76ULL && c->arg_count == 2) { u32 s = (u32)c->args[1]; c->returns[0] = c->args[0] != g_who ? 0 : s == 0xFD375F91 ? 103 : s == 0xFEFD631D ? 102 : s == 0x9DC7A0B3 || s == 0xE251A9C6 ? 105 : 0; }  // tenue 2, Ete, Tenue
+    if (id == 0x0ACC0AA2A49B0ABFULL && c->arg_count == 2) c->returns[0] = (u32)c->args[1] == 0x9DC7A0B3 ? 9 : (u32)c->args[1] == 0xE251A9C6 ? 2 : 0;
+    if (id == 0x5649534554584C47ULL) { const char* t = c->args[0] == 101 ? "Tenue 10" : c->args[0] == 102 ? "\xC3\x89t\xC3\xA9" : c->args[0] == 103 ? "tenue 2" : c->args[0] == 104 ? "Zorro" : c->args[0] == 105 ? "Tenue" : c->args[0] == 0xB8A5D2B2 ? "Plongee" : ""; strcpy((char*)c->args[1], t); c->returns[0] = strlen(t); }
     return VISE_OK;
 }
 static void VISE_CALL dr(void*, float, float, float, float, float, float, float, float, float) {}
@@ -40,10 +42,11 @@ template <class T> static T& at(u8* o, int f) { return *(T*)(o + O + f); }
 static u8* list(const std::vector<u8*>& v) { u8* l = obj(); u8* a = (u8*)_aligned_malloc(A + 8 * 40, 16); memset(a, 0, A + 320); if (A) *(u64*)a = 0x140000100ULL; if (A > 8) *(int*)(a + 8) = 40; for (size_t i = 0; i < v.size(); i++) ((u64*)(a + A))[i] = (u64)v[i]; at<u64>(l, 0) = (u64)a; at<int>(l, 8) = (int)v.size(); return l; }
 static u8 *g_q0, *g_q10, *g_q18, *g_src, *g_wheel, *g_slot; static u64 g_stack[300]; static u8* g_mine;
 static u8* outfit(u32 key, u32 label) { u8* o = obj(); at<u64>(o, 0) = (u64)g_q0; at<u32>(o, 8) = key; at<u64>(o, 0x10) = (u64)g_q10; at<u64>(o, 0x18) = (u64)g_q18; at<u64>(o, 0x20) = (u64)obj(); at<u32>(o, 0x28) = label; return o; }
-static u8* garment(u32 key) { u8* o = obj(); at<u32>(o, 0) = 0x3E5D57D7; at<u32>(o, 4) = key; at<u64>(o, 8) = (u64)g_q0; at<u64>(o, 0x10) = (u64)g_q10; return o; }
+static u8* saved(u32 slot, u32 key) { u8* o = obj(); at<u32>(o, 0) = slot; at<u32>(o, 4) = key; at<int>(o, 0x18) = -1; at<u64>(o, 8) = (u64)g_q0; at<u64>(o, 0x10) = (u64)g_q10; return o; }
+static u8* unsaved() { return saved(0x765D2DBE, 0); }  // the clothes worn, not saved
 static u8* story() { u8* o = obj(); at<int>(o, 4) = 7; at<int>(o, 0x10) = 3; return o; }
 static std::vector<u8*> items(u8* l) { u64 a = at<u64>(l, 0); std::vector<u8*> v; for (int i = 0; i < at<int>(l, 8); i++) v.push_back(((u8**)(a + A))[i]); return v; }
-static std::string keys(u8* l) { std::string s; for (u8* o : items(l)) s += at<u64>(o, 0) == (u64)g_q0 ? std::to_string(at<u32>(o, 8)) + " " : at<u32>(o, 0) == 0x3E5D57D7 ? "g " : "h "; return s; }
+static std::string keys(u8* l) { std::string s; for (u8* o : items(l)) s += at<u64>(o, 0) == (u64)g_q0 ? std::to_string(at<u32>(o, 8)) + " " : at<u32>(o, 0) == 0x765D2DBE ? "g " : at<u32>(o, 4) > 7 ? "s" + std::to_string(at<u32>(o, 4)) + " " : "h "; return s; }
 static void world() {
     g_q0 = obj(); g_q10 = obj(); g_q18 = obj(); g_src = obj(); at<u64>(g_src, 0x18) = (u64)g_q0; at<u64>(g_src, 0x10) = (u64)g_q10; at<u64>(g_src, 8) = (u64)g_q18;
     std::vector<u8*> slots; for (int i = 0; i < 8; i++) { u8* s = obj(); at<u64>(s, 0) = (u64)list({}); slots.push_back(s); } g_slot = slots[3];
@@ -79,13 +82,29 @@ int main(int c, char** v) {
     check("l'appel ajoute vise la meme native que le jeu", !memcmp(b + 0x180 + 0x22EB95, b + 0x180 + 0x133D43, 5) && b[0x180 + 0x133D43] == 0xCD);
     { u64 res = 0, junk[2] = {1, 2}; Call k = {junk, &res, 0}; g_detour(&k); check("appel normal du jeu : 32, rien d'autre", res == 32); }
 
-    world(); u8 *a = outfit(1, 101), *e = outfit(2, 102), *t = outfit(3, 103), *z = outfit(4, 104), *n = outfit(5, 0), *g = garment(77), *s = story(); int* sel = (int*)&g_stack[200];
-    { std::vector<u8*> three = {garment(71), garment(72), garment(73)}; u8* l = list(three); *sel = 1; u64 res = 0, k2[2] = {(u64)l, (u64)sel}; Call k = {k2, &res, 2}; g_detour(&k); check("coffre sans tenue, trois accessoires : rien ne change", items(l) == three && *sel == 1 && res == 32); }
+    world(); u8 *a = outfit(1, 101), *e = outfit(2, 102), *t = outfit(3, 103), *z = outfit(4, 104), *n = outfit(5, 0), *g = unsaved(), *s = story(); int* sel = (int*)&g_stack[200];
+    auto log = [&] { std::vector<u8> f = load((dir + "outfit_order.log").c_str()); std::string x; for (u8 q : f) if (q != 13) x += (char)q; return x; }; auto count = [&](const char* w) { std::string x = log(); int k = 0; for (size_t p = 0; (p = x.find(w, p)) != std::string::npos; p++) k++; return k; };
+    if (O == 8 && A == 40) {  // as in the game: a trunk with only outfits saved in the wardrobe, the first list of the session
+        g_who = 0xD058819F; ticks(60);
+        u8 *p = saved(0xFD375F91, 71), *q = saved(0xFEFD631D, 72), *w = saved(0x9DC7A0B3, 73), *y = saved(0xE251A9C6, 74), *d = saved(0x1D58649E, 75), *x = unsaved();
+        check("tenues enregistrees seules, tri du coffre : ordre inchange", opens({p, q, w, y, d}, 1) == "s71 s72 s73 s74 s75 " && *sel == 1);
+        check("journal : tenues enregistrees reconnues", count("saved outfit 00000047 slot FD375F91") == 1 && count("5 items, 5 like outfits") == 1 && count("nothing to sort") == 0 && count("wheel found") == 1);
+        ini(dir, "sort_lucia=name\r\nreverse_lucia=0\r\n");
+        check("alphabetique : ete, plongee, tenue 2, Tenue 3, Tenue 10", opens({p, q, w, y, d}, 2) == "s72 s75 s71 s74 s73 " && *sel == 4);
+        check("journal : noms et numeros", count("\"Tenue 10\"") >= 1 && count("\"Tenue 3\"") >= 1 && count("slot 9DC7A0B3 of D058819F: label 00000069 number 10") == 1);
+        { auto click1 = [&] { *buttons = 0x80; ticks(100); *buttons = 0; ticks(60); }; for (int i = 0; i < 3; i++) click1(); check("clic du stick droit : retour au coffre", wheel() == "s71 s72 s73 s74 s75 "); ini(dir, "sort_lucia=name\r\nreverse_lucia=0\r\n"); }
+        check("tenue portee pas enregistree : reste en tete", opens({x, w, p, q}, 0) == "g s72 s71 s73 " && *sel == 0 && count("clothes worn, not saved") >= 1);
+        opens({a, z, w, p}, 1); ticks(200); check("tenues du jeu et enregistrees ensemble", opens({z, w, a, p}, 1) == "s71 s73 1 4 ");
+        ini(dir, "sort_lucia=trunk\r\nreverse_lucia=0\r\n"); opens({p}, 0); check("journal : une seule tenue", count("1 items, 1 like outfits") == 1 && count("nothing to sort") == 1);
+        opens({a, outfit(1, 101)}, 0); check("journal : la meme tenue deux fois", count("(same as another)") == 1 && count("nothing to sort") == 2);
+        g_who = 0x072B3FF4; ticks(60);
+    }
     std::vector<u8*> trunk = {s, a, e, g, t, z, n};
     check("coffre : ordre inchange", opens(trunk, 4) == "h 1 2 g 3 4 5 " && *sel == 4);
     ticks(1300); ini(dir, "# garde ce commentaire\r\nsort_jason=name ; ici\r\nreverse_jason=0\r\nautre=1\r\n");
     check("alphabetique (accents, 2 avant 10, sans nom a la fin)", opens(trunk, 4) == "h 2 3 g 1 4 5 " && *sel == 2);
     check("la roue ouverte garde la tenue choisie", selected() == 3);
+    check("journal : l'ordre apres le tri", count("(jason), sort=name reverse=0") == 1 && count("(numbers above): 2 4 1 5 6") == 1 && count("\"tenue 2\" (selected)") >= 1);
     ini(dir, "# garde ce commentaire\r\nsort_jason=name\r\nreverse_jason=1\r\nautre=1\r\n"); check("menu, roue ouverte : inverse", wheel() == "h 4 1 g 3 2 5 " && selected() == 3);
     ini(dir, "# garde ce commentaire\r\nsort_jason=name\r\nreverse_jason=0\r\nautre=1\r\n");
     trunk = {s, a, z, g, t, e, n}; opens(trunk, 1); ini(dir, "# garde ce commentaire\r\nsort_jason=added\r\nreverse_jason=0\r\nautre=1\r\n");

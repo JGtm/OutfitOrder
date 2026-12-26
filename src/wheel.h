@@ -1,7 +1,8 @@
 // The outfits as the game's script holds them in memory, and the orders they can be put in.
 //
-// The script gives us its list. An outfit in it is an object {q0, u32 key, q10, q18, q20, u32 label}: the first three pointers are the same
-// for all outfits and the key is different for each. How far the fields are from the start of an object, and the items from the
+// The script gives us its list. An outfit of the story or from a shop is an object {q0, u32 key, q10, q18, q20, u32 label}: q0, q10 and q18
+// are the same for all and the key is different for each. An outfit saved in the wardrobe is another object, {u32 slot, u32 key, q8, q10}:
+// q8 and q10 are the q0 and q10 of the others. The clothes worn without being saved are such an object too, without a key: they stay first. How far the fields are from the start of an object, and the items from the
 // start of an array, is found once by looking for a place where all this is true. Every address is read with peek first.
 #pragma once
 #include <vector>
@@ -9,7 +10,7 @@
 #include <map>
 #include <string>
 enum Sort { TRUNK, NAME, ADDED, WORN, SORTS };
-struct Outfit { u64 at; u32 key, label; int place; };  // at: the object; place: where it is in the list
+struct Outfit { u64 at; u32 key, label; int place; u32 slot; int number; };  // at: the object; place: where it is in the list; slot: of the wardrobe, or 0; number: shown after the name, or 0
 struct Layout { int object, array; };
 struct Past { u32 added, worn; bool gone; };            // counters, not dates: a higher one is more recent; 0 = never
 typedef std::map<u32, Past> History;                    // by outfit key, for one character
@@ -28,15 +29,26 @@ static bool read_list(u64 list, const Layout& l, List* out) {
     return true;
 }
 struct Fields { u64 q0; u32 key, pad; u64 q10, q18, q20; u32 label, pad2; };
-static bool owner_same(const Fields& a, const Fields& b) { return a.q0 == b.q0 && a.q10 == b.q10 && a.q18 == b.q18; }
-// The outfits of the list; the other items (single garments, the story's own outfit) are left out. Empty: this is not such a list.
-static std::vector<Outfit> outfits(const List& li, const Layout& l, Fields* owner) {
-    std::vector<Fields> f(li.count); std::vector<char> ok(li.count);
-    for (int i = 0; i < li.count; i++) ok[i] = get(li.all[i] + l.object, &f[i]) && f[i].q0 >= 0x10000 && !(f[i].q0 & 7) && f[i].q10 >= 0x10000 && !(f[i].q10 & 7) && f[i].q20 >= 0x10000 && !(f[i].q20 & 7) && f[i].key;
+static bool pointer(u64 a) { return a >= 0x10000 && a < 0x7FFFFFFFFFFFULL && !(a & 7); }
+static bool like_outfit(const Fields& f) { return pointer(f.q0) && pointer(f.q10) && pointer(f.q20) && f.key; }
+struct Saved { u32 slot, key; u64 q8, q10; };
+static Saved as_saved(const Fields& f) { Saved s; memcpy(&s, &f, sizeof s); return s; }
+static bool like_saved(const Fields& f) { Saved s = as_saved(f); return !like_outfit(f) && s.slot && s.key && pointer(s.q8) && pointer(s.q10); }
+// The outfits of the list; the other items (clothes worn and not saved, the story's own outfit) are left out. Empty: this is not such a list.
+// saved = false: only those of the first kind, whose fields are easier to tell from anything else.
+static std::vector<Outfit> outfits(const List& li, const Layout& l, Fields* owner, bool saved = true) {
+    std::vector<Fields> f(li.count); std::vector<char> ok(li.count);  // f: what the item belongs to, in the fields of the first kind
+    std::vector<Outfit> all(li.count), r;
+    for (int i = 0; i < li.count; i++) {
+        if (!get(li.all[i] + l.object, &f[i])) continue;
+        if (like_outfit(f[i])) { ok[i] = 1; all[i] = {li.all[i], f[i].key, f[i].label, i, 0, 0}; }
+        else if (saved && like_saved(f[i])) { Saved s = as_saved(f[i]); ok[i] = 1; all[i] = {li.all[i], s.key, 0, i, s.slot, 0}; f[i] = {s.q8, s.key, 0, s.q10, 0, 0, 0, 0}; }
+    }
+    auto same = [&](int i, int j) { return f[i].q0 == f[j].q0 && f[i].q10 == f[j].q10 && (!f[i].q18 || !f[j].q18 || f[i].q18 == f[j].q18); };
     int best = -1, most = 0;
-    for (int i = 0; i < li.count; i++) if (ok[i]) { int n = 0; for (int j = 0; j < li.count; j++) n += ok[j] && owner_same(f[i], f[j]); if (n > most) { most = n; best = i; } }
-    std::vector<Outfit> r; if (most < 2) return r;
-    for (int i = 0; i < li.count; i++) if (ok[i] && owner_same(f[best], f[i])) r.push_back({li.all[i], f[i].key, f[i].label, i});
+    for (int i = 0; i < li.count; i++) if (ok[i]) { int n = 0; for (int j = 0; j < li.count; j++) n += ok[j] && same(i, j); if (n > most || (n == most && !f[best].q18 && f[i].q18)) { most = n; best = i; } }
+    if (most < 2) return r;
+    for (int i = 0; i < li.count; i++) if (ok[i] && same(best, i)) r.push_back(all[i]);
     for (size_t i = 0; i < r.size(); i++) for (size_t j = 0; j < i; j++) if (r[i].key == r[j].key) return {};
     if (owner) *owner = f[best];
     return r;
@@ -52,10 +64,10 @@ static bool find_layout(u64 list, Layout* l) {  // false if none fits, or more t
     if (game_layout(list)) { *l = GAME; return true; }
     int found = 0; Layout at = {0, 0};
     for (int o = 0; o <= 24; o += 8) for (int a = 0; a <= 32; a += 8) {
-        Layout t = {o, a}; List li; if (!read_list(list, t, &li) || outfits(li, t, 0).size() < 2) continue;
+        Layout t = {o, a}; List li; if (!read_list(list, t, &li) || outfits(li, t, 0, false).size() < 2) continue;
         // an array that starts one item early or late also looks right, except for one item: all must be objects with fields
         bool all = true; for (u64 p : li.all) { Fields f; all &= get(p + o, &f); }
-        size_t n = outfits(li, t, 0).size(); static size_t best; if (!found) best = 0;
+        size_t n = outfits(li, t, 0, false).size(); static size_t best; if (!found) best = 0;
         if (!all) continue;
         if (n > best) { best = n; at = t; found = 1; } else if (n == best) found++;
     }
@@ -67,13 +79,19 @@ static int compare_names(const std::string& a, const std::string& b) {  // as th
     wchar_t x[256], y[256]; int n = MultiByteToWideChar(CP_UTF8, 0, a.data(), (int)a.size(), x, 256), m = MultiByteToWideChar(CP_UTF8, 0, b.data(), (int)b.size(), y, 256);
     int r = CompareStringEx(LOCALE_NAME_USER_DEFAULT, NORM_IGNORECASE | SORT_DIGITSASNUMBERS, x, n, y, m, 0, 0, 0); return r ? r - 2 : 0;
 }
+// The name the wheel shows. "" if not known. The label of an outfit of the first kind may not be a text: its key is then tried.
+static std::string name_of(const Outfit& o, const std::map<u32, std::string>& names) {
+    auto n = names.find(o.label); std::string s = n == names.end() ? "" : n->second;
+    if (s.empty() && !o.slot && (n = names.find(o.key)) != names.end()) s = n->second;
+    return s.empty() || !o.number ? s : s + " " + std::to_string(o.number);
+}
 // `trunk`: the keys in the order of the trunk. Outfits without a name, or never worn, come last even when reversed.
 static void order(std::vector<Outfit>& v, Sort sort, bool reverse, const std::vector<u32>& trunk, const std::map<u32, std::string>& names, const History& past) {
     struct Row { Outfit o; int rank; bool last; std::string name; u32 when; };
     std::vector<Row> rows;
     for (const Outfit& o : v) {
         Row r = {o, (int)(std::find(trunk.begin(), trunk.end(), o.key) - trunk.begin()), false, "", 0};
-        if (sort == NAME) { auto n = names.find(o.label); if (n != names.end()) r.name = n->second; r.last = r.name.empty(); }
+        if (sort == NAME) { r.name = name_of(o, names); r.last = r.name.empty(); }
         if (sort == ADDED || sort == WORN) { auto p = past.find(o.key); if (p != past.end()) r.when = sort == ADDED ? p->second.added : p->second.worn; r.last = !r.when; }
         rows.push_back(r);
     }
@@ -118,7 +136,7 @@ struct Wheel { u64 at, source, list, slot; Fields owner; };
 static bool read_wheel(u64 w, const Layout& l, const Fields& owner, Wheel* out) {
     const int o = l.object; u64 src, cats, list, arr, slot, own; int n;
     if ((w & 7) || !get(w + o + 0x38, &src) || (src & 7)) return false;
-    if (!get(src + o + 0x18, &own) || own != owner.q0 || !get(src + o + 0x10, &own) || own != owner.q10 || !get(src + o + 8, &own) || own != owner.q18) return false;
+    if (!get(src + o + 0x18, &own) || own != owner.q0 || !get(src + o + 0x10, &own) || own != owner.q10 || !get(src + o + 8, &own) || (owner.q18 && own != owner.q18)) return false;
     if (!get(w + o + 0x58, &cats) || !get(cats + o + 8, &list) || !get(list + o, &arr) || !get(list + o + 8, &n) || n < 4 || n > 32) return false;
     if (!get(arr + l.array + 24, &slot) || !get(slot + o, &list)) return false;
     *out = {w, src, list, slot, owner}; return true;

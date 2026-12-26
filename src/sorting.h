@@ -7,6 +7,7 @@
 static const u64 R_NATIVE = 0x3C0B9E0;  // the native that returns 32: handler(call), call = {arguments, results, number of arguments}
 static const u8 S_NATIVE[13] = {0x56,0x57,0x48,0x83,0xEC,0x28,0x83,0x79,0x10,0x00,0x48,0x89,0xCE};
 static const u64 N_LABEL = 0x5649534554584C47ULL, N_LANGUAGE = 0x397CA033246E825AULL, N_CHARACTER = 0x6BB683FC651CCE47ULL;  // VISE::_GET_TEXT_LABEL, GET_CURRENT_LANGUAGE, the character being played
+static const u64 N_SLOT = 0xD8FB6FBC27A4DA76ULL, N_SLOT_NUMBER = 0x0ACC0AA2A49B0ABFULL;  // (character, slot of the wardrobe): label of its name; number, shown + 1 when not 0
 static const u32 HOST_NEEDS = offsetof(vise_host_api_v1, unregister_hook) + sizeof(void*), DRAW_NEEDS = offsetof(vise_draw_api_v1, measure_text_px) + sizeof(void*);
 struct Call { u64* args; u64* results; int count; };
 typedef void (*Native)(Call*);
@@ -24,6 +25,8 @@ static Wheel g_wheel = {}; static bool g_has_wheel = false, g_again = false;  //
 static std::vector<u32> g_trunk;                      // keys, in the order of the trunk
 static std::map<u32, std::string> g_names;            // label -> text ("" once looked for and not found)
 static std::vector<u32> g_ask;                        // labels to look for
+struct Slot { u32 who, slot, key; }; struct SlotName { u32 label; int number; };
+static std::map<u64, SlotName> g_slots; static std::vector<Slot> g_slot_ask;  // names of the saved outfits, by character and slot; looked for each time the wheel opens: the player can rename them
 static std::map<u32, History> g_past; static std::map<u32, u32> g_last_worn; static u32 g_clock = 0, g_who = 0; static bool g_save = false;
 static const char* const WHO[2] = {"jason", "lucia"};
 static int who() { return g_who == 0x072B3FF4 ? 0 : g_who == 0xD058819F ? 1 : 2; }
@@ -113,26 +116,71 @@ static void typed_names() {
 }
 
 // ---- sorting ----
-static void need_names(const std::vector<Outfit>& v) { for (const Outfit& o : v) if (o.label && !g_names.count(o.label) && std::find(g_ask.begin(), g_ask.end(), o.label) == g_ask.end()) g_ask.push_back(o.label); }
+static void need_name(u32 k) { if (k && !g_names.count(k) && std::find(g_ask.begin(), g_ask.end(), k) == g_ask.end()) g_ask.push_back(k); }
+static void name_slots(std::vector<Outfit>& v) { for (Outfit& o : v) if (o.slot) { auto s = g_slots.find((u64)g_who << 32 | o.slot); if (s != g_slots.end()) { o.label = s->second.label; o.number = s->second.number; } } }
+static void need_names(const std::vector<Outfit>& v) { for (const Outfit& o : v) { need_name(o.label); if (o.slot) g_slot_ask.push_back({g_who, o.slot, o.key}); else need_name(o.key); } }
+static void ask_slots() {  // game thread
+    static const u32 FIXED[4][2] = {{0x1D58649E, 0xB8A5D2B2}, {0x687CB981, 0xB8A5D2B2}, {0x41E5E6B6, 0x7EA06CD0}, {0x44A72B72, 0xA09CDC81}};  // scuba gear (two), gymwear, swimwear: the script names them itself
+    for (const Slot& s : g_slot_ask) {
+        SlotName n = {0, 0}; u64 r = 0; for (auto& f : FIXED) if (f[0] == s.slot) n.label = f[1];
+        if (!n.label) {
+            if (!native(N_SLOT, {s.who, s.slot}, &r)) { static bool told = false; if (!told) { told = true; say("sorting: the names of the saved outfits cannot be read"); } }
+            else if (r) { n.label = (u32)r; if (native(N_SLOT_NUMBER, {s.who, s.slot}, &r) && (int)r > 0 && (int)r < 1000) n.number = (int)r + 1; }
+        }
+        if (!n.label) n.label = s.key;
+        need_name(n.label); SlotName& was = g_slots[(u64)s.who << 32 | s.slot];
+        if (was.label != n.label || was.number != n.number) { was = n; g_again = true; static int told = 0; if (told++ < 40) say("slot %08X of %08X: label %08X number %d", s.slot, s.who, n.label, n.number); }
+    }
+    g_slot_ask.clear();
+}
 static void dump(const char* what, u64 a) { u64 q[8]; if (peek(a, q, sizeof q)) say("  %s %llX: %llX %llX %llX %llX %llX %llX %llX %llX", what, a, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]); else say("  %s %llX: not readable", what, a); }
+// Tells what is in the list, item by item, once for each different list. True if it was told.
+static bool describe(const List& li, int sel) {
+    static std::vector<u64> seen; const Choice& c = g_choice[who()]; std::vector<Outfit> v; std::vector<std::string> lines; char b[256];
+    u64 id = 0xcbf29ce484222325ULL; auto mix = [&](u64 x) { id = (id ^ x) * 0x100000001b3ULL; }; mix(g_who); mix(c.sort * 2 + c.reverse); mix(li.count); mix(sel);
+    for (int i = 0; i < li.count; i++) {
+        Fields f; u64 q[7] = {}; const char* mark = i == sel ? " (selected)" : "";
+        if (!get(li.all[i] + g_layout.object, &f)) { snprintf(b, sizeof b, "  %d: not readable", i); mix(1); }
+        else if (like_outfit(f)) {
+            std::vector<Outfit> one = {{li.all[i], f.key, f.label, i, 0, 0}}; bool twice = false; for (const Outfit& o : v) twice |= o.key == f.key;
+            snprintf(b, sizeof b, "  %d: outfit %08X label %08X \"%.100s\"%s%s", i, f.key, f.label, name_of(one[0], g_names).c_str(), twice ? " (same as another)" : "", mark);
+            v.push_back(one[0]); mix(f.key);
+        } else if (like_saved(f)) {
+            Saved s = as_saved(f); std::vector<Outfit> one = {{li.all[i], s.key, 0, i, s.slot, 0}}; name_slots(one); bool twice = false; for (const Outfit& o : v) twice |= o.key == s.key;
+            snprintf(b, sizeof b, "  %d: saved outfit %08X slot %08X \"%.100s\"%s%s", i, s.key, s.slot, name_of(one[0], g_names).c_str(), twice ? " (same as another)" : "", mark);
+            v.push_back(one[0]); mix(s.key);
+        } else {
+            memcpy(q, &f, sizeof f);
+            if (q[0] == 0x765D2DBE) { snprintf(b, sizeof b, "  %d: clothes worn, not saved%s", i, mark); mix(3); }
+            else { snprintf(b, sizeof b, "  %d: something else: %llX %llX %llX %llX %llX %llX%s", i, q[0], q[1], q[2], q[3], q[4], q[5], mark); mix(2); }
+        }
+        lines.push_back(b);
+    }
+    need_names(v);
+    if (seen.size() >= 40 || std::find(seen.begin(), seen.end(), id) != seen.end()) return false;
+    seen.push_back(id); say("sorting: %d items, %d like outfits, character %08X (%s), sort=%s reverse=%d", li.count, (int)v.size(), g_who, who() < 2 ? WHO[who()] : "unknown", WORDS[c.sort], c.reverse);
+    for (const std::string& l : lines) say("%s", l.c_str());
+    return true;
+}
 static void on_list(u64 list, u64 selected) {  // the script has just listed the trunk
-    static int told = 0, failed = 0; int sel; List li; Fields owner;
+    static int failed = 0; static bool first = true; int sel; List li; Fields owner;
     if (!get(selected, &sel)) { if (failed++ < 3) say("sorting: selection at %llX not readable", selected); return; }
     if (!g_known) {
         if (!find_layout(list, &g_layout)) { if (failed++ < 5) { say("sorting: list not recognised (fewer than two outfits, or not as expected)"); dump("list", list); u64 p; for (int o = 0; o <= 24; o += 8) if (get(list + o, &p) && p > 0xFFFF) dump("->", p); } return; }
         g_known = true; say("sorting: list recognised (fields at +%d, items at +%d)", g_layout.object, g_layout.array);
     }
     if (!read_list(list, g_layout, &li)) return;
-    std::vector<Outfit> v = outfits(li, g_layout, &owner);
-    if (v.empty()) { static int few = 0; if (few++ < 3) say("sorting: %d items, fewer than two outfits: nothing to sort", li.count); return; }
+    const bool tell = describe(li, sel);
+    std::vector<Outfit> v = outfits(li, g_layout, &owner); name_slots(v);
+    if (v.empty()) { if (tell) say("sorting: fewer than two different outfits: nothing to sort"); return; }
     u32 worn = 0; g_trunk.clear(); for (const Outfit& o : v) { g_trunk.push_back(o.key); if (o.place == sel) worn = o.key; }
     if (g_who) g_save |= note(g_past[g_who], &g_clock, g_trunk, worn, &g_last_worn[g_who]);
-    need_names(v);
-    if (told < 3) { told++; say("sorting: %d items, %d outfits, selected %d, character %08X", li.count, (int)v.size(), sel, g_who); for (const Outfit& o : v) { auto n = g_names.find(o.label); say("  %d: %08X label %08X \"%s\"", o.place, o.key, o.label, n == g_names.end() ? "?" : n->second.c_str()); } }
     order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)selected = now;
+    if (tell) { std::string s; char b[16]; for (const Outfit& o : v) { snprintf(b, sizeof b, " %d", o.place); s += b; } say("sorting: outfits now in this order (numbers above):%.300s", s.c_str()); }
     bool had = g_has_wheel; g_has_wheel = find_wheel(selected, g_layout, owner, &g_wheel);
-    if (g_has_wheel != had || told == 1) say(g_has_wheel ? "sorting: wheel found, the right stick can change the order" : "sorting: wheel not found, the right stick does nothing");
+    if (g_has_wheel != had || first) say(g_has_wheel ? "sorting: wheel found, the right stick can change the order" : "sorting: wheel not found, the right stick does nothing");
+    first = false;
 }
 static bool wheel_open() {
     u8 open; Wheel w; if (!g_has_wheel) return false;
@@ -141,7 +189,7 @@ static bool wheel_open() {
 }
 static bool sort_open_wheel() {
     List li; int sel; u64 at = g_wheel.slot + g_layout.object + 8; if (!read_list(g_wheel.list, g_layout, &li) || !get(at, &sel)) return false;
-    std::vector<Outfit> v = outfits(li, g_layout, 0); if (v.empty()) return false;
+    std::vector<Outfit> v = outfits(li, g_layout, 0); if (v.empty()) return false; name_slots(v);
     order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)at = now;
     return true;
@@ -195,6 +243,7 @@ static void tick() {
         settings(); typed_names();
         if (g_save) { g_save = false; save_history(); }
     }
+    ask_slots();
     for (int i = 0; i < 8 && !g_ask.empty(); i++) {
         char t[512] = ""; u64 n = 0; u32 k = g_ask.back(); g_ask.pop_back();
         bool ok = native(N_LABEL, {k, (u64)t, sizeof t}, &n) && n && n < sizeof t; t[sizeof t - 1] = 0; g_names[k] = ok ? t : ""; g_again = true;
