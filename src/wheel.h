@@ -141,6 +141,9 @@ static bool read_wheel(u64 w, const Layout& l, const Fields& owner, Wheel* out) 
     if (!get(arr + l.array + 24, &slot) || !get(slot + o, &list)) return false;
     *out = {w, src, list, slot, owner}; return true;
 }
+static const int OUTFITS = 3;
+// The direction the player is on, 0 to 6; -1 if not known.
+static int direction(const Wheel& w, const Layout& l) { u64 root; int n; return get(w.at + l.object, &root) && !(root & 7) && get(root + l.object + 0xF4, &n) && n >= 0 && n < 7 ? n : -1; }
 static bool find_wheel(u64 stack, const Layout& l, const Fields& owner, Wheel* out) {  // the wheel's own function called ours: it is near on the stack
     for (int d = 0; d < 0x1000; d += 8) for (int s = 0; s < (d ? 2 : 1); s++) { u64 w; if (get((stack & ~7ULL) + (s ? d : -d), &w) && read_wheel(w, l, owner, out)) return true; }
     return false;

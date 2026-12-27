@@ -1,32 +1,35 @@
-// Everything around the sorting: the hook the script calls, the click of the right stick, settings, names, history, message on screen.
+// Everything around the sorting: the hook the script calls, the right stick and the key, settings, names, history, command on screen.
 #pragma once
 #include <xinput.h>
+#pragma comment(lib, "user32.lib")
 #include "vise.h"
 #include "wheel.h"
+#include "command.h"
 
 static const u64 R_NATIVE = 0x3C0B9E0;  // the native that returns 32: handler(call), call = {arguments, results, number of arguments}
 static const u8 S_NATIVE[13] = {0x56,0x57,0x48,0x83,0xEC,0x28,0x83,0x79,0x10,0x00,0x48,0x89,0xCE};
 static const u64 N_LABEL = 0x5649534554584C47ULL, N_LANGUAGE = 0x397CA033246E825AULL, N_CHARACTER = 0x6BB683FC651CCE47ULL;  // VISE::_GET_TEXT_LABEL, GET_CURRENT_LANGUAGE, the character being played
 static const u64 N_SLOT = 0xD8FB6FBC27A4DA76ULL, N_SLOT_NUMBER = 0x0ACC0AA2A49B0ABFULL;  // (character, slot of the wardrobe): label of its name; number, shown + 1 when not 0
+static const u64 N_PRESSED = 0x6A8DA5B50C5DE432ULL, N_KEYBOARD = 0xD81D48E75A8E2B98ULL;  // IS_CONTROL_PRESSED, IS_USING_KEYBOARD_AND_MOUSE
 static const u32 HOST_NEEDS = offsetof(vise_host_api_v1, unregister_hook) + sizeof(void*), DRAW_NEEDS = offsetof(vise_draw_api_v1, measure_text_px) + sizeof(void*);
 struct Call { u64* args; u64* results; int count; };
 typedef void (*Native)(Call*);
 
 static const vise_host_api_v1* volatile g_host = 0;
 static Native g_native = 0; static volatile LONG g_hooked = 0;
-static vise_handle_t g_tick = {0, 0}, g_hud = {0, 0}, g_hook = {0, 0};
+static vise_handle_t g_tick = {0, 0}, g_hud = {0, 0}, g_hook = {0, 0}, g_keys = {0, 0};
 static SRWLOCK g_lock = SRWLOCK_INIT;  // everything below: read and changed by the script's thread and VISE's tick
 struct Lock { Lock() { AcquireSRWLockExclusive(&g_lock); } ~Lock() { ReleaseSRWLockExclusive(&g_lock); } };
 
 struct Choice { Sort sort; bool reverse; };
-static Choice g_choice[3]; static bool g_stick = true;  // Jason's, Lucia's, and the order of the trunk until the game says who is played
+static Choice g_choice[3]; static bool g_stick = true, g_wardrobe = true; static volatile LONG g_key = 'T';  // Jason's, Lucia's, and the order of the trunk until the game says who is played
 static Layout g_layout; static bool g_known = false;
 static Wheel g_wheel = {}; static bool g_has_wheel = false, g_again = false;  // again: sort the open wheel at the next tick
 static std::vector<u32> g_trunk;                      // keys, in the order of the trunk
 static std::map<u32, std::string> g_names;            // label -> text ("" once looked for and not found)
 static std::vector<u32> g_ask;                        // labels to look for
 struct Slot { u32 who, slot, key; }; struct SlotName { u32 label; int number; };
-static std::map<u64, SlotName> g_slots; static std::vector<Slot> g_slot_ask;  // names of the saved outfits, by character and slot; looked for each time the wheel opens: the player can rename them
+static std::map<u64, SlotName> g_slots, g_shelf; static std::vector<Slot> g_slot_ask;  // names of the saved outfits, by character and slot; looked for each time the wheel opens: the player can rename them. shelf: the same for the page of the wardrobe, where an outfit can be without a name
 static std::map<u32, History> g_past; static std::map<u32, u32> g_last_worn; static u32 g_clock = 0, g_who = 0; static bool g_save = false;
 static const char* const WHO[2] = {"jason", "lucia"};
 static int who() { return g_who == 0x072B3FF4 ? 0 : g_who == 0xD058819F ? 1 : 2; }
@@ -38,7 +41,8 @@ static bool native(u64 id, std::initializer_list<u64> a, u64* out) {  // game th
     if (h->invoke_native(h->ctx, id, &c) != VISE_OK || !c.return_count) return false;
     *out = c.returns[0]; return true;
 }
-static u32 joaat(const char* s) { u32 h = 0; for (; *s; s++) { h += (u8)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
+static u32 joaat(const char* s) {  // as the game: capitals count as small letters
+    u32 h = 0; for (; *s; s++) { h += (u8)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s); h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
 
 // ---- files ----
 static std::string path(const char* name) { return std::string(g_dir) + name; }
@@ -54,6 +58,7 @@ static bool write_file(const std::string& p, const std::string& t) {  // never l
 static u64 stamp(const std::string& p) { WIN32_FILE_ATTRIBUTE_DATA d; return GetFileAttributesExA(p.c_str(), GetFileExInfoStandard, &d) ? (u64)d.ftLastWriteTime.dwHighDateTime << 32 | d.ftLastWriteTime.dwLowDateTime : 0; }
 
 static const char* const WORDS[SORTS] = {"trunk", "name", "added", "worn"};
+static volatile LONG g_x = 982, g_y = 930;  // thousandths of the screen: right end and middle line of the command this mod draws, one line above the game's
 static const char INI[] = "OutfitOrder.ini"; static u64 g_ini = 0;
 static bool line_value(const std::string& line, std::string* key, std::string* value) {
     size_t c = line.find_first_of(";#"), e = line.find('='); if (e == std::string::npos || e > c) return false;
@@ -68,7 +73,10 @@ static void settings() {  // at start, then when the file changes (the native se
         write_file(p, "# Outfit Order. Changes apply within two seconds. Jason and Lucia each have their own order.\r\n"
                       "# sort: trunk (the order of the trunk), name, added (when it was put in the trunk), worn (last worn first)\r\nsort_jason=trunk\r\nsort_lucia=trunk\r\n"
                       "# reverse: 1 turns the order around\r\nreverse_jason=0\r\nreverse_lucia=0\r\n"
-                      "# stick: 1 = clicking the right stick on the wheel goes to the next sort, for the character being played\r\nstick=1\r\n");
+                      "# stick: 1 = clicking the right stick on the wheel goes to the next sort, for the character being played\r\nstick=1\r\n"
+                      "# key: does the same on the keyboard; a letter, a digit, or none\r\nkey=t\r\n"
+                      "# wardrobe: 1 = the Saved Outfits page of the wardrobe is in alphabetical order, 0 = the order of the game; counts the next time the page is opened\r\nwardrobe=1\r\n"
+                      "# where the command shows on screen: its right end, in percent from the left, and its middle, in percent from the top\r\nprompt_x=98.2\r\nprompt_y=93\r\n");
         g_ini = stamp(p); return;
     }
     if (s == g_ini) return;
@@ -79,10 +87,14 @@ static void settings() {  // at start, then when the file changes (the native se
             if (k == std::string("sort_") + WHO[w]) { for (int i = 0; i < SORTS; i++) if (v == WORDS[i]) g_choice[w].sort = (Sort)i; }
             if (k == std::string("reverse_") + WHO[w] && (v == "0" || v == "1")) g_choice[w].reverse = v == "1";
         }
+        if (k == "wardrobe" && (v == "0" || v == "1")) g_wardrobe = v == "1";
         if (k == "stick" && (v == "0" || v == "1")) g_stick = v == "1";
+        if (k == "key") { if (v == "none") g_key = 0; else if (v.size() == 1 && ((v[0] >= 'a' && v[0] <= 'z') || (v[0] >= '0' && v[0] <= '9'))) g_key = v[0] >= 'a' ? v[0] - 32 : v[0]; }
+        if (k == "prompt_x" || k == "prompt_y") { char* end; double n = strtod(v.c_str(), &end); if (end != v.c_str() && !*end && n >= 0 && n <= 100) (k == "prompt_x" ? g_x : g_y) = (LONG)(n * 10 + 0.5); }
     });
     if (was.sort != g_choice[who()].sort || was.reverse != g_choice[who()].reverse) g_again = true;
     for (int w = 0; w < 2; w++) say("settings: %s sort=%s reverse=%d", WHO[w], WORDS[g_choice[w].sort], g_choice[w].reverse);
+    if (!g_wardrobe) say("settings: wardrobe left in the game's order");
     if (!g_stick) say("settings: right stick off");
 }
 static void save_sort() {  // only the line of the character being played changes
@@ -115,6 +127,8 @@ static void typed_names() {
     g_again = true;
 }
 
+#include "wardrobe.h"
+
 // ---- sorting ----
 static void need_name(u32 k) { if (k && !g_names.count(k) && std::find(g_ask.begin(), g_ask.end(), k) == g_ask.end()) g_ask.push_back(k); }
 static void name_slots(std::vector<Outfit>& v) { for (Outfit& o : v) if (o.slot) { auto s = g_slots.find((u64)g_who << 32 | o.slot); if (s != g_slots.end()) { o.label = s->second.label; o.number = s->second.number; } } }
@@ -124,11 +138,12 @@ static void ask_slots() {  // game thread
     for (const Slot& s : g_slot_ask) {
         SlotName n = {0, 0}; u64 r = 0; for (auto& f : FIXED) if (f[0] == s.slot) n.label = f[1];
         if (!n.label) {
-            if (!native(N_SLOT, {s.who, s.slot}, &r)) { static bool told = false; if (!told) { told = true; say("sorting: the names of the saved outfits cannot be read"); } }
+            if (!native(N_SLOT, {s.who, s.slot}, &r)) { if (!s.key) continue; static bool told = false; if (!told) { told = true; say("sorting: the names of the saved outfits cannot be read"); } }
             else if (r) { n.label = (u32)r; if (native(N_SLOT_NUMBER, {s.who, s.slot}, &r) && (int)r > 0 && (int)r < 1000) n.number = (int)r + 1; }
         }
         if (!n.label) n.label = s.key;
-        need_name(n.label); SlotName& was = g_slots[(u64)s.who << 32 | s.slot];
+        need_name(n.label); if (!s.key) { g_shelf[(u64)s.who << 32 | s.slot] = n; continue; }  // asked for the wardrobe
+        SlotName& was = g_slots[(u64)s.who << 32 | s.slot];
         if (was.label != n.label || was.number != n.number) { was = n; g_again = true; static int told = 0; if (told++ < 40) say("slot %08X of %08X: label %08X number %d", s.slot, s.who, n.label, n.number); }
     }
     g_slot_ask.clear();
@@ -178,7 +193,11 @@ static void on_list(u64 list, u64 selected) {  // the script has just listed the
     order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)selected = now;
     if (tell) { std::string s; char b[16]; for (const Outfit& o : v) { snprintf(b, sizeof b, " %d", o.place); s += b; } say("sorting: outfits now in this order (numbers above):%.300s", s.c_str()); }
-    bool had = g_has_wheel; g_has_wheel = find_wheel(selected, g_layout, owner, &g_wheel);
+    // the game can list the trunk again while the wheel is open: if the wheel is not near on the stack that time, the one we had is still the one
+    const bool had = g_has_wheel; Wheel found; const bool near_by = find_wheel(selected, g_layout, owner, &found), kept = !near_by && had && read_wheel(g_wheel.at, g_layout, owner, &found);
+    if (near_by || kept) g_wheel = found; g_has_wheel = near_by || kept;
+    static int told = 0; if (kept && told++ < 5) say("sorting: listed again, same wheel");
+    if (!g_has_wheel && had) { say("sorting: the wheel we had no longer fits, owner %llX %llX %llX", owner.q0, owner.q10, owner.q18); dump("wheel", g_wheel.at); dump("source", g_wheel.source); u64 s; if (get(g_wheel.at + g_layout.object + 0x38, &s) && s != g_wheel.source) dump("source now", s); }
     if (g_has_wheel != had || first) say(g_has_wheel ? "sorting: wheel found, the right stick can change the order" : "sorting: wheel not found, the right stick does nothing");
     first = false;
 }
@@ -191,7 +210,10 @@ static bool sort_open_wheel() {
     List li; int sel; u64 at = g_wheel.slot + g_layout.object + 8; if (!read_list(g_wheel.list, g_layout, &li) || !get(at, &sel)) return false;
     std::vector<Outfit> v = outfits(li, g_layout, 0); if (v.empty()) return false; name_slots(v);
     order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
-    int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)at = now;
+    int now = sel; if (place(li, v, &now)) {
+        if (now != sel) *(volatile int*)at = now;
+        static int told = 0; if (told++ < 20) { std::string s; for (const Outfit& o : v) s += " \"" + name_of(o, g_names) + "\""; say("sorting: open wheel now in this order:%.300s", s.c_str()); }
+    }
     return true;
 }
 static void safe_list(u64 list, u64 selected) { __try { on_list(list, selected); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) say("sorting: error in the list"); } }
@@ -201,28 +223,98 @@ static void my_native(Call* c) {  // the game calls it without arguments: only o
     g_native(c);
 }
 
-// ---- message on screen ----
-static volatile LONG g_shown = -1, g_french = 0; static volatile LONG64 g_until = 0;  // shown: the character, the sort and reverse in one number
-static void show() { const Choice& c = g_choice[who()]; InterlockedExchange(&g_shown, who() * SORTS * 2 + c.sort * 2 + c.reverse); InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + 1800); }
+// ---- command on screen ----
+enum Pad { KEYBOARD, XBOX, PLAYSTATION };
+static volatile LONG g_shown = -1, g_french = 0, g_pad = XBOX; static volatile LONG64 g_until = 0;  // shown: the sort and reverse in one number
+static std::string words(LONG s) {  // s: the sort and reverse in one number
+    static const char* const T[2][SORTS] = {{"TRUNK ORDER", "ALPHABETICAL", "DATE ADDED", "LAST WORN"}, {"ORDRE DU COFFRE", "ALPHAB\xC3\x89TIQUE", "DATE D'AJOUT", "DERNI\xC3\x88RE PORT\xC3\x89" "E"}};
+    return std::string(g_french ? "TRIER : " : "SORT: ") + T[g_french ? 1 : 0][s / 2 % SORTS] + (s % 2 ? g_french ? " (INVERS\xC3\x89)" : " (REVERSED)" : "");
+}
+static const u32 CANVAS_NEEDS = offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*);
+static struct { u32 id; std::string what; Picture p; void* ctx; void(VISE_CALL* destroy)(void*, uint32_t); } g_canvas = {};  // the picture VISE holds: made again only when it changes
+static std::wstring wide(const std::string& s) { std::wstring w(s.size(), 0); w.resize(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], (int)w.size())); return w; }
+static void drop_canvas() { if (g_canvas.id && g_canvas.destroy) g_canvas.destroy(g_canvas.ctx, g_canvas.id); g_canvas.id = 0; }
+// The game's own picture of the button: scripts\outfit_order.luau says every second it can draw it, and is told where.
+static const char BUTTON[] = "outfit_order:button", COMMAND[] = "outfit_order:command";
+static vise_handle_t g_button_event = {0, 0}; static volatile LONG g_button = 0; static volatile LONG64 g_button_at = 0;  // width of the button, in thousandths of its height
+static void VISE_CALL on_button(void*, vise_str_view_t, vise_str_view_t p) {
+    std::string s(p.data ? p.data : "", p.data ? p.len : 0); size_t a = s.find("\"ratio\":"); double r = a == std::string::npos ? 0 : atof(s.c_str() + a + 8);
+    if (r > 0.3 && r < 4) { InterlockedExchange(&g_button, (LONG)(r * 1000)); InterlockedExchange64(&g_button_at, (LONG64)GetTickCount64()); }
+}
+static bool game_button() { return g_button && (LONG64)GetTickCount64() - g_button_at < 3000; }
+static void tell_script(bool on) {  // when it changes, and five times a second while it shows: the script stops by itself without news
+    static bool was = false; static ULONGLONG at = 0; ULONGLONG now = GetTickCount64(); if (on == was && (!on || now - at < 200)) return; was = on; at = now;
+    const vise_host_api_v1* h = g_host; if (!h || !h->emit_event) return;
+    char t[96]; sprintf(t, "{\"on\":%d,\"x\":%ld,\"y\":%ld}", on, g_x, g_y); h->emit_event(h->ctx, view(COMMAND), view(t), VISE_EVENT_EMIT_DEFERRED);
+}
+static bool draw_picture(const vise_draw_api_v1* d, const std::string& t, const char* k, bool round) {
+    if (d->size < CANVAS_NEEDS || !d->create_canvas || !d->update_canvas || !d->draw_canvas || !d->destroy_canvas) return false;
+    const int space = round && game_button() ? (int)lroundf(d->viewport_height * 0.0254f * g_button / 1000) : 0;
+    std::string what = t + "|" + k + "|" + std::to_string((int)d->viewport_height) + "|" + std::to_string(space);
+    if (what != g_canvas.what) {
+        drop_canvas(); g_canvas.what = what; g_canvas.ctx = d->ctx; g_canvas.destroy = d->destroy_canvas; Picture& p = g_canvas.p; p = command_picture(wide(t), wide(k), round, d->viewport_height, space);
+        if (!p.rgba.empty()) g_canvas.id = d->create_canvas(d->ctx, p.w, p.h);
+        if (g_canvas.id && !d->update_canvas(d->ctx, g_canvas.id, p.rgba.data(), p.rgba.size(), p.w * 4)) drop_canvas();
+        static bool told = false; if (!g_canvas.id && !told) { told = true; say("the command is shown in VISE's font: no picture"); }
+    }
+    const Picture& p = g_canvas.p; if (!g_canvas.id) return false;
+    const float x = floorf(d->viewport_width * g_x / 1000 + 0.5f) - p.w + p.edge, y = floorf(d->viewport_height * g_y / 1000 - p.h / 2.f + 0.5f);
+    return d->draw_canvas(d->ctx, g_canvas.id, (std::max)(0.f, x), y, (float)p.w, (float)p.h, 1, 1, 1, 1) != 0;
+}
 static void VISE_CALL on_hud(void*, const vise_draw_api_v1* d) {
-    LONG s = g_shown; if (s < 0 || (LONG64)GetTickCount64() > g_until || !d || d->size < DRAW_NEEDS || d->viewport_height < 1) return;
-    static const char* const T[2][SORTS] = {{"Trunk order", "Alphabetical", "Date added", "Last worn"}, {"Ordre du coffre", "Alphab\xC3\xA9tique", "Date d'ajout", "Derni\xC3\xA8re port\xC3\xA9" "e"}};
-    std::string t = std::string(s / (SORTS * 2) ? "Lucia" : "Jason") + (g_french ? " : " : ": ") + T[g_french ? 1 : 0][s / 2 % SORTS] + (s % 2 ? g_french ? " (invers\xC3\xA9)" : " (reversed)" : "");
-    float size = d->viewport_height * 0.026f, w = 0, h = 0, x = d->viewport_width / 2, y = d->viewport_height * 0.06f;
-    vise_str_view_t v = {t.data(), t.size()}; d->measure_text_px(d->ctx, v, size, VISE_TEXT_WEIGHT_SEMIBOLD, &w, &h);
-    d->draw_rect(d->ctx, x - w / 2 - size * 0.7f, y - size * 0.4f, w + size * 1.4f, h + size * 0.8f, 0, 0, 0, 0.65f, size * 0.25f);
-    d->draw_text_px(d->ctx, x, y, v, size, VISE_TEXT_WEIGHT_SEMIBOLD, 1, 1, 1, 1, VISE_TEXT_ALIGN_CENTER);
+    LONG s = g_shown, pad = g_pad; if (s < 0 || (LONG64)GetTickCount64() > g_until || !d || d->size < DRAW_NEEDS || d->viewport_height < 1) return;
+    std::string t = words(s);
+    const char letter[2] = {(char)g_key, 0}; const char* k = pad == KEYBOARD ? letter : pad == PLAYSTATION ? "R3" : "RS";
+    if (draw_picture(d, t, k, pad != KEYBOARD)) return;
+    const float size = d->viewport_height * 0.021f, key = size * 1.2f; float w = 0, h = 0, kw = 0, kh = 0;  // an older VISE: the same line in its own font
+    vise_str_view_t v = view(t.c_str()), kv = view(k); d->measure_text_px(d->ctx, v, size, VISE_TEXT_WEIGHT_BOLD, &w, &h); d->measure_text_px(d->ctx, kv, size * 0.7f, VISE_TEXT_WEIGHT_BOLD, &kw, &kh);
+    const float x = d->viewport_width * g_x / 1000 - key, y = d->viewport_height * g_y / 1000, left = x - size * 0.6f - w, e = size * 0.08f;
+    for (int i = 0; i < 4; i++) d->draw_text_px(d->ctx, left + (i & 1 ? e : -e), y - h / 2 + (i & 2 ? e : -e), v, size, VISE_TEXT_WEIGHT_BOLD, 0, 0, 0, 1, VISE_TEXT_ALIGN_LEFT);
+    d->draw_text_px(d->ctx, left, y - h / 2, v, size, VISE_TEXT_WEIGHT_BOLD, 1, 1, 1, 1, VISE_TEXT_ALIGN_LEFT);
+    d->draw_rect(d->ctx, x, y - key / 2, key, key, 1, 1, 1, 1, pad == KEYBOARD ? key * 0.2f : key / 2);
+    d->draw_text_px(d->ctx, x + key / 2, y - kh / 2, kv, size * 0.7f, VISE_TEXT_WEIGHT_BOLD, 0.05f, 0.05f, 0.05f, 1, VISE_TEXT_ALIGN_CENTER);
 }
 
 // ---- every frame ----
+static int g_xinput = -1;  // the pad XInput sees, or -1
 static bool stick_down() {
-    typedef DWORD(WINAPI * Get)(DWORD, XINPUT_STATE*); static Get get = 0; static bool looked = false; static int pad = -1; static ULONGLONG next = 0;
+    typedef DWORD(WINAPI * Get)(DWORD, XINPUT_STATE*); static Get get = 0; static bool looked = false; static ULONGLONG next = 0; int& pad = g_xinput;
     if (!looked) { looked = true; HMODULE m = LoadLibraryW(L"xinput1_4.dll"); if (m) get = (Get)GetProcAddress(m, "XInputGetState"); }
-    if (!get) return false;
-    XINPUT_STATE s = {}; if (pad >= 0 && get(pad, &s) == 0) return s.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB;
-    pad = -1; ULONGLONG now = GetTickCount64(); if (now < next) return false; next = now + 1000;  // asking for a pad that is not there is slow
-    for (int i = 0; i < 4 && pad < 0; i++) if (get(i, &s) == 0) pad = i;
-    return pad >= 0 && (s.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB);
+    XINPUT_STATE s = {}; if (get && pad >= 0 && get(pad, &s) == 0) return s.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB;
+    pad = -1; ULONGLONG now = GetTickCount64();
+    if (get && now >= next) {  // asking for a pad that is not there is slow
+        next = now + 1000; for (int i = 0; i < 4 && pad < 0; i++) if (get(i, &s) == 0) pad = i;
+        if (pad >= 0) return s.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB;
+    }
+    u64 a = 0, b = 0;  // a pad only the game sees (a PlayStation pad without Steam, for example): ask the game
+    native(N_PRESSED, {2, joaat("INPUT_GAME_MENU_RS")}, &a); native(N_PRESSED, {2, joaat("INPUT_SCRIPT_RS")}, &b); return (a | b) & 1;
+}
+static bool sony_pad() {  // is a pad made by Sony plugged in, by cable or Bluetooth
+    UINT n = 0; if (GetRawInputDeviceList(0, &n, sizeof(RAWINPUTDEVICELIST)) || !n || n > 256) return false;
+    std::vector<RAWINPUTDEVICELIST> v(n); n = GetRawInputDeviceList(v.data(), &n, sizeof v[0]); if (n == (UINT)-1) return false;
+    for (UINT i = 0; i < n && i < v.size(); i++) {
+        RID_DEVICE_INFO d = {}; d.cbSize = sizeof d; UINT z = sizeof d; if (v[i].dwType != RIM_TYPEHID || (int)GetRawInputDeviceInfoW(v[i].hDevice, RIDI_DEVICEINFO, &d, &z) <= 0) continue;
+        if (d.hid.dwVendorId == 0x054C && d.hid.usUsagePage == 1 && (d.hid.usUsage == 4 || d.hid.usUsage == 5)) return true;
+    }
+    return false;
+}
+static volatile LONG g_key_hit = 0;
+static void VISE_CALL on_key(void*, uint32_t vk, int32_t down, uint32_t mods) {  // may be another thread: only notes it
+    if (down && vk == (uint32_t)g_key && !(mods & (VISE_KEY_MOD_REPEAT | VISE_KEY_MOD_CTRL | VISE_KEY_MOD_ALT))) InterlockedExchange(&g_key_hit, 1);
+}
+// The line at the bottom: while the wheel is on the outfits, and for a moment after a change.
+static void prompt(bool open, bool changed) {
+    static bool was = false, sony = false; static ULONGLONG until = 0; static int seen = -2; ULONGLONG now = GetTickCount64(); u64 kb = 0;
+    if (open && !was) sony = sony_pad(); if (!open && was) { static int told = 0; seen = -2; if (told++ < 20) say("wheel: closed"); } was = open;
+    if (changed) until = now + 1800;
+    int at = open ? direction(g_wheel, g_layout) : -1; const bool on = open && (at == OUTFITS || now < until);
+    if (open && at != seen) { static int told = 0; seen = at; if (told++ < 40) say("wheel: direction %d%s", at, at == OUTFITS ? " (outfits): the command is shown" : ""); }
+    if (!on || who() > 1) { InterlockedExchange(&g_shown, -1); tell_script(false); return; }
+    const Pad pad = native(N_KEYBOARD, {0}, &kb) && (kb & 1) ? KEYBOARD : sony ? PLAYSTATION : XBOX;
+    if (pad == KEYBOARD ? !g_key || !g_keys.id : !g_stick) { InterlockedExchange(&g_shown, -1); tell_script(false); return; }  // turned off
+    const Choice& c = g_choice[who()]; const LONG what = c.sort * 2 + c.reverse;
+    // drawn by this mod: the game takes a command of ours while the wheel is open, but does not show it
+    InterlockedExchange(&g_pad, pad); InterlockedExchange64(&g_until, (LONG64)now + 500); InterlockedExchange(&g_shown, what); tell_script(pad != KEYBOARD);
 }
 static void hook_native() {
     static ULONGLONG next = 0; static int tries = 0; ULONGLONG now = GetTickCount64(); if (g_hooked || tries >= 30 || now < next) return; next = now + 1000; tries++;
@@ -240,7 +332,7 @@ static void tick() {
     if (now - slow >= 1000) {
         slow = now; u64 v;
         if (native(N_LANGUAGE, {}, &v)) g_french = (u32)v == joaat("fr") || (u32)v == joaat("fr-fr");
-        settings(); typed_names();
+        settings(); typed_names(); wardrobe_ask();
         if (g_save) { g_save = false; save_history(); }
     }
     ask_slots();
@@ -249,15 +341,14 @@ static void tick() {
         bool ok = native(N_LABEL, {k, (u64)t, sizeof t}, &n) && n && n < sizeof t; t[sizeof t - 1] = 0; g_names[k] = ok ? t : ""; g_again = true;
         static int told = 0; if (told++ < 40) say("name %08X: \"%s\"", k, g_names[k].c_str());
     }
-    if (open && g_stick && who() < 2) {
-        bool d = stick_down();
-        if (d && !down) {
-            settings();  // a change made just now, before the file is written again
-            Sort& sort = g_choice[who()].sort; const Sort was = sort; sort = (Sort)((sort + 1) % SORTS);
-            if (sort_open_wheel()) { show(); say("right stick: %s sort=%s", WHO[who()], WORDS[sort]); save_sort(); g_again = false; } else sort = was;  // no trunk in this wheel
-        }
-        down = d;
-    } else down = true;  // held before the wheel opened: does not count
+    bool hit = InterlockedExchange(&g_key_hit, 0) && open, changed = false; const char* by = "key";
+    if (open && g_stick) { bool d = stick_down(); if (d && !down) { hit = true; by = "right stick"; } down = d; } else down = true;  // held before the wheel opened: does not count
+    if (hit && who() < 2) {
+        settings();  // a change made just now, before the file is written again
+        Sort& sort = g_choice[who()].sort; const Sort was = sort; sort = (Sort)((sort + 1) % SORTS);
+        if (sort_open_wheel()) { changed = true; say("%s: %s sort=%s", by, WHO[who()], WORDS[sort]); save_sort(); g_again = false; } else sort = was;  // no trunk in this wheel
+    }
+    prompt(open, changed);
     if (g_again && open && sort_open_wheel()) g_again = false;
 }
 static void safe_tick() { __try { tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; g_has_wheel = false; if (n++ < 5) say("sorting: error in the tick"); } }
@@ -267,10 +358,14 @@ static void start_sorting(const vise_host_api_v1* h) {
     if (h->abi_major != VISE_ABI_MAJOR || h->abi_minor < 8 || h->size < HOST_NEEDS) { say("sorting: off, this VISE is too old (interface %d.%d, 1.8 needed)", h->abi_major, h->abi_minor); return; }
     g_host = h;
     if (h->register_tick(h->ctx, on_tick, 0, &g_tick) != VISE_OK) { say("sorting: off, VISE refused the tick"); g_host = 0; return; }
-    if (h->register_hud(h->ctx, on_hud, 0, &g_hud) != VISE_OK) say("no message on screen: VISE refused the drawing");
+    if (h->register_hud(h->ctx, on_hud, 0, &g_hud) != VISE_OK) say("no command on screen: VISE refused the drawing");
+    if (!h->subscribe_event || h->subscribe_event(h->ctx, view(BUTTON), on_button, 0, &g_button_event) != VISE_OK) g_button_event.id = 0;
+    if (!h->register_key || h->register_key(h->ctx, on_key, 0, &g_keys) != VISE_OK) { g_keys.id = 0; say("no key: VISE refused the keyboard"); }
 }
 static void stop_sorting() {  // VISE has already removed the hook: the script's call then only gets its 32
     const vise_host_api_v1* h = g_host; if (!h) return;
-    if (g_hud.id) h->unregister_hud(h->ctx, g_hud); if (g_tick.id) h->unregister_tick(h->ctx, g_tick);
+    if (g_button_event.id && h->unsubscribe_event) h->unsubscribe_event(h->ctx, g_button_event);
+    if (g_keys.id && h->unregister_key) h->unregister_key(h->ctx, g_keys); if (g_hud.id) h->unregister_hud(h->ctx, g_hud); if (g_tick.id) h->unregister_tick(h->ctx, g_tick);
+    drop_canvas();
     Lock l; if (g_save) save_history(); g_save = false; g_has_wheel = false; g_host = 0; InterlockedExchange(&g_hooked, 0);
 }

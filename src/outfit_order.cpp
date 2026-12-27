@@ -101,7 +101,8 @@ static u64 search(u64 skip, int* originals) {
 // Writing while the game is still loading a script crashes it: the script must stay the same for 5 s first.
 static DWORD WINAPI worker(LPVOID) {
     u64 at = 0; int last = 0; bool failed = false, told = false; DWORD t0 = GetTickCount(), since = t0, looked = t0 - 5000;
-    for (;; Sleep(500)) {
+    for (unsigned turn = 0;; Sleep(500)) {
+        if (++turn % 2) safe_look();
         DWORD now = GetTickCount(); int st = at ? state(at) : 0;
         if (at && st != last) { last = st; since = now; failed = false; if (!st) say("the script is gone, or something else changed it: looking again"); }
         if (st == 1 && !failed && now - since >= 5000) {
@@ -128,7 +129,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         s = strstr(g_dir, "\\.vise-hot\\"); if (s) s[1] = 0;  // VISE's plugin watch loads a copy from there
         HMODULE self; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, g_dir, &self);  // the game can still be in our hook: never unloaded
         snprintf(g_log, sizeof g_log, "%soutfit_order.log", g_dir);
-        remove(g_log); say("Outfit Order 0.2.4 loaded");
+        remove(g_log); say("Outfit Order 0.3.0 loaded");
         load_history(); settings();
         if (HANDLE t = CreateThread(0, 0, worker, 0, 0, 0)) CloseHandle(t);
     }
@@ -138,7 +139,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
 // VISE calls this right after loading the plugin. Never refuses: without what sorting needs, the outfits still keep their place.
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
-    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Outfit Order"), view("0.2.4"), view("JGtm")};
+    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Outfit Order"), view("0.3.0"), view("JGtm")};
     start_sorting(host);
     return VISE_OK;
 }
