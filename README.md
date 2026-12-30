@@ -106,7 +106,7 @@ Neither of these two mods by Vausito is needed, but both go well with this one:
 - The wheel still opens on the outfit you are wearing.
 - Only the wheels and the order of the "Saved Outfits" page change. Your save and the game files are not modified, and you can remove the mod at any time.
 - Weapons were used in game together with ExtendedShops, Special Weapons Buyable and Realistic Guns.
-- **Not seen in game yet:** Jason's weapons (Lucia's were), the T key, and Jason's page of the wardrobe.
+- **Not seen in game yet:** for weapons, only Lucia's in alphabetical order were checked, so not Jason's, the fixed and last used orders, or the trunk; also the T key, and Jason's page of the wardrobe.
 - It does not change your saved outfits or the number of outfits in the trunk.
 
 ## Install

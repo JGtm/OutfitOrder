@@ -1,4 +1,4 @@
-"""Draws banner.png (1280x720), icon.png (256x256) and docs/order.png (1280x720). Needs Pillow."""
+"""Draws icon.png (256x256). Needs Pillow."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -34,34 +34,10 @@ def outfit(d, x, y, size, number, worn):
     d.text((x * S, (y + 8 * k) * S), str(number), font=font("ariblk.ttf", 40 * k), fill=EDGE, anchor="mm")
 
 
-def row(d, y, order, size, step, x=640):
-    for i, n in enumerate(order):
-        outfit(d, x + (i - 2) * step, y, size, n, n == 3)
-
-
-def banner():
-    im, d = canvas(1280, 720)
-    d.text((640 * S, 215 * S), "OUTFIT ORDER", font=font("ariblk.ttf", 92), fill=WHITE, anchor="mm")
-    row(d, 390, [1, 2, 3, 4, 5], 150, 174)
-    d.text((640 * S, 535 * S), "Your trunk outfits keep their place", font=font("arialbd.ttf", 38), fill=WORN, anchor="mm")
-    save(im, OUT / "banner.png")
-
-
-def order():
-    im, d = canvas(1280, 720)
-    for y, text, places in ((90, "The game: the outfit you wear jumps to the front", [3, 1, 2, 4, 5]),
-                            (410, "With Outfit Order: it stays in third place", [1, 2, 3, 4, 5])):
-        d.text((640 * S, y * S), text, font=font("arialbd.ttf", 38), fill=WHITE, anchor="mm")
-        row(d, y + 140, places, 170, 196)
-    save(im, OUT.parent / "order.png")
-
-
 def icon():
     im, d = canvas(256, 256)
     outfit(d, 128, 128, 204, 3, True)
     save(im, OUT / "icon.png")
 
 
-banner()
-order()
 icon()

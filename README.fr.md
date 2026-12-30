@@ -106,7 +106,7 @@ Ces deux mods de Vausito ne sont pas nécessaires, mais vont bien avec celui-ci 
 - La roue s'ouvre toujours sur la tenue portée.
 - Seuls les roues et l'ordre de la page « Tenues enregistrées » changent. La sauvegarde et les fichiers du jeu ne sont pas modifiés, et le mod peut être retiré à tout moment.
 - Les armes ont été essayées en jeu avec ExtendedShops, Special Weapons Buyable et Realistic Guns.
-- **Pas encore vu en jeu :** les armes de Jason (celles de Lucia, oui), la touche T et la page de garde-robe de Jason.
+- **Pas encore vu en jeu :** pour les armes, seules celles de Lucia en ordre alphabétique ont été vérifiées, donc pas celles de Jason, ni les ordres « figé » et « dernière utilisée », ni les armes au coffre. Ni la touche T, ni la page de garde-robe de Jason.
 - Il ne change ni les tenues enregistrées, ni le nombre de tenues du coffre.
 
 ## Installation
