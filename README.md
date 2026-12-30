@@ -1,41 +1,58 @@
-# Outfit Order
+# Loadout Order
 
-**Your outfits, in the order you want.** Story mode only.
+![Loadout Order: outfit 3 stays outfit 3](docs/poster.jpg)
+
+**Your outfits and weapons, in the order you want.** Story mode only. Called Outfit Order until version 0.3.0; its files keep that name, so updating keeps your choices.
 
 - **In the item wheel, trunk outfits stay where you put them.** In the game, the outfit you are wearing jumps to the first place and all the
   others move. With this mod, outfit 3 stays outfit 3.
-- **Or sort them with one button:** alphabetical, date added or last worn. Jason and Lucia each have their own order.
+- **Or sort them with one button:** fixed, alphabetical or last worn. Jason and Lucia each have their own order.
+- **Weapons keep their place too**, in the wheels on foot and at the trunk, or are sorted by name or last used. This is a separate setting.
 - **In the wardrobe, the "Saved Outfits" page is in alphabetical order.**
 - **Works with Vausito's mods** for a bigger trunk and for more saved outfits with the names you type ([details](#works-with)).
 
 *[Version française](README.fr.md)*
 
-![Outfit 3 is worn. The game shows 3, 1, 2, 4, 5. With Outfit Order, 1, 2, 3, 4, 5](docs/order.png)
-
 | You wear outfit 3 of 5 | What the wheel shows |
 |---|---|
 | The game | **3**, 1, 2, 4, 5 |
-| With Outfit Order | 1, 2, **3**, 4, 5 |
+| With Loadout Order | 1, 2, **3**, 4, 5 |
 
 ## Sorting
+
+![The item wheel on an outfit, with "Sort: alphabetical" at the bottom right](docs/wheel.jpg)
 
 With the wheel open on your outfits, **click the right stick** to go to the next order. On the keyboard, press **T**. The button
 and the current order show at the bottom right of the screen, above the game's own commands, and the selected outfit stays selected. **Jason and Lucia each have their own order.**
 
 | `sort_jason`, `sort_lucia` | Order |
 |---|---|
-| `trunk` | The order of the trunk (default) |
+| `fixed` | Each outfit keeps its place, even taken out and put back; new ones go last (default) |
 | `name` | Alphabetical |
-| `added` | The order in which you put the outfits in the trunk, oldest first |
 | `worn` | Last worn first |
 
-`plugins\OutfitOrder.ini` keeps the choices. It also has `reverse_jason=1` and `reverse_lucia=1` to turn an order around, `stick=0` to turn the right
-stick off, `key=t` for the key on the keyboard (a letter, a digit, or `none`), and `prompt_x=98.2`, `prompt_y=93` for the place of the command on screen (its right end and its middle, in percent). Changes to the file apply within two seconds.
+`plugins\OutfitOrder.ini` keeps the choices. It also has `stick=0` to turn the right
+stick off, `key=t` for the key on the keyboard (a letter, a digit, or `none`), `prompt=0` to hide the text on the wheel (the stick and the key still work), and `prompt_x=98.2`, `prompt_y=93` for the place of the command on screen (its right end and its middle, in percent). Changes to the file apply within two seconds.
 
 - The mod notes when outfits are added and worn, for each character, from the day it is installed. Outfits already there start in the order of the
   trunk.
 - An outfit counts as worn when the wheel opens while you are wearing it.
 - An outfit without a name in the game comes last in alphabetical order.
+
+### Weapons
+
+A place of the weapon wheel can hold several weapons of the same kind, which you go through one by one. Each weapon keeps its rank there, even after you put it in the
+trunk and take it back. The right stick and the key never change the weapons: their order is only in `OutfitOrder.ini` or in the game's settings.
+
+| `weapons_jason`, `weapons_lucia` | Order |
+|---|---|
+| `fixed` | Each weapon keeps its place, new ones go last (default) |
+| `name` | Alphabetical |
+| `used` | Last used first |
+
+`game` leaves the order of the game. Alphabetical follows the names you see, including those changed by another mod such as Realistic Guns; right after loading, the order can take about half a minute to follow.
+
+The mod notes the weapons from the day it is installed: the first order is the one the game has that day. A change counts the next time the wheel opens.
 
 ### In the wardrobe
 
@@ -47,35 +64,30 @@ A change shows the next time you open the wardrobe. `wardrobe=0` in `OutfitOrder
 With Native Settings 0.2.2 or later, add this section to a `tab` of `NativeSettings.xml`, with both mods in the same folder:
 
 ```xml
-<section label="Outfit Order">
+<section label="Loadout Order">
   <row label="Jason's outfits" help="Order of the trunk outfits in the wheel. Applies within two seconds."
-       mode="restart" file="OutfitOrder.ini" key="sort_jason" kind="choice" default="trunk">
-    <choice value="trunk" label="Trunk" />
+       mode="restart" file="OutfitOrder.ini" key="sort_jason" kind="choice" default="fixed">
+    <choice value="fixed" label="Fixed" />
     <choice value="name" label="Alphabetical" />
-    <choice value="added" label="Date added" />
     <choice value="worn" label="Last worn" />
   </row>
   <row label="Lucia's outfits" help="Order of the trunk outfits in the wheel. Applies within two seconds."
-       mode="restart" file="OutfitOrder.ini" key="sort_lucia" kind="choice" default="trunk">
-    <choice value="trunk" label="Trunk" />
+       mode="restart" file="OutfitOrder.ini" key="sort_lucia" kind="choice" default="fixed">
+    <choice value="fixed" label="Fixed" />
     <choice value="name" label="Alphabetical" />
-    <choice value="added" label="Date added" />
     <choice value="worn" label="Last worn" />
   </row>
-  <row label="Reversed for Jason" help="Turns the chosen order around."
-       mode="restart" file="OutfitOrder.ini" key="reverse_jason" kind="toggle" default="0">
-    <choice value="0" label="No" />
-    <choice value="1" label="Yes" />
+  <row label="Jason's weapons" help="Order of the weapons in the wheels, on foot and at the trunk."
+       mode="restart" file="OutfitOrder.ini" key="weapons_jason" kind="choice" default="fixed">
+    <choice value="fixed" label="Fixed" />
+    <choice value="name" label="Alphabetical" />
+    <choice value="used" label="Last used" />
   </row>
-  <row label="Reversed for Lucia" help="Turns the chosen order around."
-       mode="restart" file="OutfitOrder.ini" key="reverse_lucia" kind="toggle" default="0">
-    <choice value="0" label="No" />
-    <choice value="1" label="Yes" />
-  </row>
-  <row label="Alphabetical wardrobe" help="Puts saved outfits in order of name. Counts the next time you open the wardrobe."
-       mode="restart" file="OutfitOrder.ini" key="wardrobe" kind="toggle" default="1">
-    <choice value="0" label="No" />
-    <choice value="1" label="Yes" />
+  <row label="Lucia's weapons" help="Order of the weapons in the wheels, on foot and at the trunk."
+       mode="restart" file="OutfitOrder.ini" key="weapons_lucia" kind="choice" default="fixed">
+    <choice value="fixed" label="Fixed" />
+    <choice value="name" label="Alphabetical" />
+    <choice value="used" label="Last used" />
   </row>
 </section>
 ```
@@ -92,19 +104,19 @@ Neither of these two mods by Vausito is needed, but both go well with this one:
 ## Good to know
 
 - The wheel still opens on the outfit you are wearing.
-- In the order of the trunk, the game puts a new outfit in the first empty place, so taking outfit 2 out and
-  adding another one puts the new one in second place.
-- Only the wheel and the order of the "Saved Outfits" page change. Your save and the game files are not modified, and you can remove the mod at any time.
+- Only the wheels and the order of the "Saved Outfits" page change. Your save and the game files are not modified, and you can remove the mod at any time.
+- Weapons were used in game together with ExtendedShops, Special Weapons Buyable and Realistic Guns.
+- **Not seen in game yet:** Jason's weapons (Lucia's were), the T key, and Jason's page of the wardrobe.
 - It does not change your saved outfits or the number of outfits in the trunk.
 
 ## Install
 
-Needs GTA VI 1.0.2.1 with VODKA and [VISE](https://github.com/letilav0/VISE) (this version was played with VISE 0.9.10).
+Needs GTA VI 1.0.2.1 with Tequila or VODKA, and [VISE](https://github.com/letilav0/VISE) (this version is made for VISE 1.2.1). Works with Tequila (played with 1.0.0, native engine) and VODKA.
 
-Updating from 0.1.0: copy both folders over the old files. The order stays that of the trunk until you change it; only the wardrobe is sorted from the start.
+Updating: copy both folders over the old files. The old orders `trunk` and `added` now both mean `fixed`, and the reversed order is gone. In `NativeSettings.xml`, replace the old section with the one above.
 
 Download the zip from the [releases](https://github.com/JGtm/OutfitOrder/releases). With the game closed, copy its `plugins`
-and `scripts` folders next to `vodka.exe`. The script shows the game's own picture of the stick; without it, the mod draws a plain button. The outfits keep the order of the trunk until you choose another one.
+and `scripts` folders next to `tequila.exe` or `vodka.exe`. The script shows the game's own picture of the stick; without it, the mod draws a plain button. The outfits keep their place until you choose another order.
 
 To remove it, delete `outfit_order.asi`, `outfit_order.log`, `outfit_order_history.txt` and `OutfitOrder.ini` from the `plugins` folder, and `outfit_order.luau` from the `scripts` folder.
 
@@ -112,6 +124,8 @@ To remove it, delete `outfit_order.asi`, `outfit_order.log`, `outfit_order_histo
 
 Open `plugins\outfit_order.log`. "checked OK" means the change is in place. If the game's script is not the one the mod
 knows (another game version, or another mod that changes the same place), the mod changes nothing and says so.
+
+If the wheel says "WEAPONS: GAME ORDER", another mod or another game version keeps this one from ordering the weapons; the log says why. The outfits are still sorted.
 
 If the outfits keep their place but are not sorted, look for the lines that start with "sorting:". Sorting needs a recent VISE
 (plugin interface 1.8 or later).
@@ -124,6 +138,9 @@ The whole function is checked before and after.
 
 To sort, 36 more bytes of the same function make the script hand its list to the mod, which puts the same items in another
 order. The right stick does the same with the list of the open wheel.
+
+For the weapons, the game asks for them one by one, by rank. The mod answers with the same weapons in another order, and writes nothing in the inventory. It does so between the places other mods use, such as
+ExtendedShops and Special Weapons Buyable, which keep working.
 
 For the wardrobe, the mod never changes the game's list: it makes a sorted copy, then gives its address to the menu instead of the old one.
 Rows added by [More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) are sorted with the others.

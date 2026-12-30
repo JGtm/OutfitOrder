@@ -9,7 +9,7 @@ static vise_tick_fn g_tick; static Native g_detour;
 static void stock(Call* c) { *c->results = 32; }
 static vise_status_t VISE_CALL rt(void*, vise_tick_fn f, void*, vise_handle_t* h) { g_tick = f; *h = {1, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL rh(void*, vise_hud_fn, void*, vise_handle_t* h) { *h = {2, 1}; return VISE_OK; }
-static vise_status_t VISE_CALL rk(void*, const vise_hook_desc_v1* d, vise_handle_t* h) { g_detour = (Native)d->detour; *d->original = (void*)stock; *h = {3, 1}; return VISE_OK; }
+static vise_status_t VISE_CALL rk(void*, const vise_hook_desc_v1* d, vise_handle_t* h) { if (d->target_rva != 0x3C0B9E0) return VISE_ERR_UNAVAILABLE; g_detour = (Native)d->detour; *d->original = (void*)stock; *h = {3, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL iv(void*, u64, vise_native_ctx_v1* c) { c->return_count = 1; c->returns[0] = 0x072B3FF4; return VISE_OK; }
 int main(int, char** v) {
     std::string dir = v[1]; dir = dir.substr(0, dir.find_last_of("\\/") + 1) + "outfit_order_history.txt";

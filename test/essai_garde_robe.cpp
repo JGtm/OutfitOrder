@@ -92,7 +92,7 @@ int main(int, char** v) {
     save(0, E(2) ^ 0x30000, 0); ticks(4500); { auto r = read(pj); check("tenue supprimee : retourne avec les vides", r[1] == ITEMS[2] && r[13] == E(2)); }
     g_text[5000] = ""; g_label[(u64)J << 32 | SLOTS[1]] = 0x5AFC0001; setting(dir + "saved_outfits_names.txt", "5AFC0001=\xC3\xA0 la plage\r\n"); ticks(4500); check("nom tape avec More Saved Outfits", read(pj)[0] == ITEMS[1] || read(pj)[1] == ITEMS[1]);
     save(0, SLOTS[0], ""); ticks(4500); { auto r = read(pj); check("nommee puis sans nom au meme emplacement : apres les nommees", r[0] == ITEMS[1] && r[5] == ITEMS[0] && r[6] == ITEMS[5]); }
-    setting(ini, "sort_jason=trunk\r\nwardrobe=0\r\n"); ticks(4500); check("reglage coupe : ordre du jeu remis", read(pj) == twenty && read(pl) == odd && count("the game's order") >= 2);
+    setting(ini, "sort_jason=fixed\r\nwardrobe=0\r\n"); ticks(4500); check("reglage coupe : ordre du jeu remis", read(pj) == twenty && read(pl) == odd && count("the game's order") >= 2);
     setting(ini, "sort_jason=worn\r\nwardrobe=1\r\n"); ticks(4500); check("reglage remis : trie de nouveau, sans lien avec le tri du coffre", read(pl) == wl && read(pj) != twenty);
     // another mod makes Lucia's list longer meanwhile
     g_watch = pl; Sleep(50); LONG torn = g_torn; g_watch = pj; g_grow = pl; HANDLE a = CreateThread(0, 0, adder, 0, 0, 0); ticks(8000); WaitForSingleObject(a, INFINITE);

@@ -9,10 +9,10 @@
 #include <algorithm>
 #include <map>
 #include <string>
-enum Sort { TRUNK, NAME, ADDED, WORN, SORTS };
+enum Sort { S_FIXED, NAME, WORN, SORTS, TRUNK = SORTS };  // trunk: only until the game says who is played
 struct Outfit { u64 at; u32 key, label; int place; u32 slot; int number; };  // at: the object; place: where it is in the list; slot: of the wardrobe, or 0; number: shown after the name, or 0
 struct Layout { int object, array; };
-struct Past { u32 added, worn; bool gone; };            // counters, not dates: a higher one is more recent; 0 = never
+struct Past { u32 added, worn; };                       // counters, not dates: a higher one is more recent; 0 = never
 typedef std::map<u32, Past> History;                    // by outfit key, for one character
 
 static bool peek(u64 a, void* to, size_t n);
@@ -85,23 +85,21 @@ static std::string name_of(const Outfit& o, const std::map<u32, std::string>& na
     if (s.empty() && !o.slot && (n = names.find(o.key)) != names.end()) s = n->second;
     return s.empty() || !o.number ? s : s + " " + std::to_string(o.number);
 }
-// `trunk`: the keys in the order of the trunk. Outfits without a name, or never worn, come last even when reversed.
-static void order(std::vector<Outfit>& v, Sort sort, bool reverse, const std::vector<u32>& trunk, const std::map<u32, std::string>& names, const History& past) {
+// `trunk`: the keys in the order of the trunk. S_FIXED: the order in which they were first seen. Outfits without a name, or never worn, come last.
+static void order(std::vector<Outfit>& v, Sort sort, const std::vector<u32>& trunk, const std::map<u32, std::string>& names, const History& past) {
     struct Row { Outfit o; int rank; bool last; std::string name; u32 when; };
     std::vector<Row> rows;
     for (const Outfit& o : v) {
         Row r = {o, (int)(std::find(trunk.begin(), trunk.end(), o.key) - trunk.begin()), false, "", 0};
         if (sort == NAME) { r.name = name_of(o, names); r.last = r.name.empty(); }
-        if (sort == ADDED || sort == WORN) { auto p = past.find(o.key); if (p != past.end()) r.when = sort == ADDED ? p->second.added : p->second.worn; r.last = !r.when; }
+        if (sort == S_FIXED || sort == WORN) { auto p = past.find(o.key); if (p != past.end()) r.when = sort == S_FIXED ? p->second.added : p->second.worn; r.last = !r.when; }
         rows.push_back(r);
     }
     std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
         if (a.last != b.last) return b.last;
         int c = 0;
-        if (!a.last) c = sort == NAME ? compare_names(a.name, b.name) : sort == ADDED ? (a.when > b.when) - (a.when < b.when) : sort == WORN ? (a.when < b.when) - (a.when > b.when) : 0;  // worn: most recent first
-        if (!c && sort == TRUNK) c = (a.rank > b.rank) - (a.rank < b.rank);
-        if (c) return reverse ? c > 0 : c < 0;
-        return a.rank < b.rank;
+        if (!a.last) c = sort == NAME ? compare_names(a.name, b.name) : sort == S_FIXED ? (a.when > b.when) - (a.when < b.when) : sort == WORN ? (a.when < b.when) - (a.when > b.when) : 0;  // worn: most recent first
+        return c ? c < 0 : a.rank < b.rank;
     });
     for (size_t i = 0; i < v.size(); i++) v[i] = rows[i].o;
 }
@@ -118,13 +116,10 @@ static bool place(const List& li, const std::vector<Outfit>& sorted, int* select
 }
 
 // ---- history ----
-// Called with the trunk as the game lists it. An outfit taken out and put back counts as added again, but only if most of the
-// others are still there: otherwise this is another trunk.
+// Called with the trunk as the game lists it. Never forgotten: an outfit taken out and put back finds its place again.
 static bool note(History& h, u32* clock, const std::vector<u32>& trunk, u32 worn, u32* last_worn) {
-    bool changed = false; size_t known = 0, here = 0;
-    for (auto& p : h) if (!p.second.gone) { known++; here += std::find(trunk.begin(), trunk.end(), p.first) != trunk.end(); }
-    if (here * 2 >= known) for (auto& p : h) if (!p.second.gone && std::find(trunk.begin(), trunk.end(), p.first) == trunk.end()) p.second.gone = changed = true;
-    for (u32 k : trunk) { auto p = h.find(k); if (p == h.end() || p->second.gone) { u32 w = p == h.end() ? 0 : p->second.worn; h[k] = {++*clock, w, false}; changed = true; } }
+    bool changed = false;
+    for (u32 k : trunk) if (!h.count(k)) { h[k] = {++*clock, 0}; changed = true; }
     if (worn && worn != *last_worn && h.count(worn)) { h[worn].worn = ++*clock; *last_worn = worn; changed = true; }
     return changed;
 }

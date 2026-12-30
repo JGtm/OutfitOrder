@@ -1,5 +1,5 @@
 --!nonstrict
--- Outfit Order: draws the game's own picture of the right stick being pressed, at the end of the command shown by
+-- Loadout Order: draws the game's own picture of the right stick being pressed, at the end of the command shown by
 -- plugins\outfit_order.asi. VISE reads the picture from the game. Without this script the plugin draws a plain one.
 
 local HEIGHT = 0.0254 -- of a round button, in heights of the screen (as in the pause menu)

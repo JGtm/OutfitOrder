@@ -21,8 +21,7 @@ static vise_handle_t g_tick = {0, 0}, g_hud = {0, 0}, g_hook = {0, 0}, g_keys = 
 static SRWLOCK g_lock = SRWLOCK_INIT;  // everything below: read and changed by the script's thread and VISE's tick
 struct Lock { Lock() { AcquireSRWLockExclusive(&g_lock); } ~Lock() { ReleaseSRWLockExclusive(&g_lock); } };
 
-struct Choice { Sort sort; bool reverse; };
-static Choice g_choice[3]; static bool g_stick = true, g_wardrobe = true; static volatile LONG g_key = 'T';  // Jason's, Lucia's, and the order of the trunk until the game says who is played
+static Sort g_choice[3] = {S_FIXED, S_FIXED, TRUNK}; static bool g_stick = true, g_wardrobe = true, g_prompt = true; static volatile LONG g_key = 'T';  // Jason's, Lucia's, and the order of the trunk until the game says who is played
 static Layout g_layout; static bool g_known = false;
 static Wheel g_wheel = {}; static bool g_has_wheel = false, g_again = false;  // again: sort the open wheel at the next tick
 static std::vector<u32> g_trunk;                      // keys, in the order of the trunk
@@ -31,6 +30,10 @@ static std::vector<u32> g_ask;                        // labels to look for
 struct Slot { u32 who, slot, key; }; struct SlotName { u32 label; int number; };
 static std::map<u64, SlotName> g_slots, g_shelf; static std::vector<Slot> g_slot_ask;  // names of the saved outfits, by character and slot; looked for each time the wheel opens: the player can rename them. shelf: the same for the page of the wardrobe, where an outfit can be without a name
 static std::map<u32, History> g_past; static std::map<u32, u32> g_last_worn; static u32 g_clock = 0, g_who = 0; static bool g_save = false;
+enum WeaponSort { W_FIXED, W_GAME, W_NAME, W_USED, WEAPON_SORTS }; static const char* const WEAPON_WORDS[WEAPON_SORTS] = {"fixed", "game", "name", "used"};
+struct Weapon { u32 first, used; };                   // counters like those of Past; never forgotten: a weapon put away finds its place again
+static std::map<u32, std::map<u32, Weapon>> g_weapons; static WeaponSort g_weapon_sort[2] = {W_FIXED, W_FIXED};  // by character
+static std::map<u32, u32> g_item_label; static std::vector<u32> g_item_ask;  // item of the game (outfit of the story, weapon) -> label of its name, 0 if none
 static const char* const WHO[2] = {"jason", "lucia"};
 static int who() { return g_who == 0x072B3FF4 ? 0 : g_who == 0xD058819F ? 1 : 2; }
 
@@ -40,6 +43,12 @@ static bool native(u64 id, std::initializer_list<u64> a, u64* out) {  // game th
     vise_native_ctx_v1 c = {}; c.size = sizeof c; for (u64 v : a) c.args[c.arg_count++] = v;
     if (h->invoke_native(h->ctx, id, &c) != VISE_OK || !c.return_count) return false;
     *out = c.returns[0]; return true;
+}
+static bool native2(u64 id, std::initializer_list<u64> a, u64* out) {  // the same with two numbers back, or none
+    const vise_host_api_v1* h = g_host; if (!h) return false;
+    vise_native_ctx_v1 c = {}; c.size = sizeof c; for (u64 v : a) c.args[c.arg_count++] = v;
+    if (h->invoke_native(h->ctx, id, &c) != VISE_OK) return false;
+    out[0] = c.returns[0]; out[1] = c.returns[1]; return true;
 }
 static u32 joaat(const char* s) {  // as the game: capitals count as small letters
     u32 h = 0; for (; *s; s++) { h += (u8)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s); h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
@@ -57,7 +66,7 @@ static bool write_file(const std::string& p, const std::string& t) {  // never l
 }
 static u64 stamp(const std::string& p) { WIN32_FILE_ATTRIBUTE_DATA d; return GetFileAttributesExA(p.c_str(), GetFileExInfoStandard, &d) ? (u64)d.ftLastWriteTime.dwHighDateTime << 32 | d.ftLastWriteTime.dwLowDateTime : 0; }
 
-static const char* const WORDS[SORTS] = {"trunk", "name", "added", "worn"};
+static const char* const WORDS[SORTS] = {"fixed", "name", "worn"};
 static volatile LONG g_x = 982, g_y = 930;  // thousandths of the screen: right end and middle line of the command this mod draws, one line above the game's
 static const char INI[] = "OutfitOrder.ini"; static u64 g_ini = 0;
 static bool line_value(const std::string& line, std::string* key, std::string* value) {
@@ -70,35 +79,38 @@ static void settings() {  // at start, then when the file changes (the native se
     std::string p = path(INI); u64 s = stamp(p);
     if (!s) {
         if (g_ini) return;  // being replaced, or removed: the last values stay
-        write_file(p, "# Outfit Order. Changes apply within two seconds. Jason and Lucia each have their own order.\r\n"
-                      "# sort: trunk (the order of the trunk), name, added (when it was put in the trunk), worn (last worn first)\r\nsort_jason=trunk\r\nsort_lucia=trunk\r\n"
-                      "# reverse: 1 turns the order around\r\nreverse_jason=0\r\nreverse_lucia=0\r\n"
+        write_file(p, "# Loadout Order. Changes apply within two seconds. Jason and Lucia each have their own order.\r\n"
+                      "# sort: fixed (each outfit keeps its place, new ones go last), name, worn (last worn first)\r\nsort_jason=fixed\r\nsort_lucia=fixed\r\n"
                       "# stick: 1 = clicking the right stick on the wheel goes to the next sort, for the character being played\r\nstick=1\r\n"
                       "# key: does the same on the keyboard; a letter, a digit, or none\r\nkey=t\r\n"
                       "# wardrobe: 1 = the Saved Outfits page of the wardrobe is in alphabetical order, 0 = the order of the game; counts the next time the page is opened\r\nwardrobe=1\r\n"
+                      "# prompt: 0 = no text on the wheel; the stick and the key still work\r\nprompt=1\r\n"
+                      "# weapons, in the wheels on foot and at the trunk, apart from the outfits: fixed (each keeps its place), game (the order of the game), name, used (last used first)\r\nweapons_jason=fixed\r\nweapons_lucia=fixed\r\n"
                       "# where the command shows on screen: its right end, in percent from the left, and its middle, in percent from the top\r\nprompt_x=98.2\r\nprompt_y=93\r\n");
         g_ini = stamp(p); return;
     }
     if (s == g_ini) return;
-    g_ini = s; Choice was = g_choice[who()];
+    g_ini = s; const Sort was = g_choice[who()];
     each_line(read_file(p), [](const std::string& l) {
         std::string k, v; if (!line_value(l, &k, &v)) return;
         for (int w = 0; w < 2; w++) {
-            if (k == std::string("sort_") + WHO[w]) { for (int i = 0; i < SORTS; i++) if (v == WORDS[i]) g_choice[w].sort = (Sort)i; }
-            if (k == std::string("reverse_") + WHO[w] && (v == "0" || v == "1")) g_choice[w].reverse = v == "1";
+            if (k == std::string("sort_") + WHO[w]) { for (int i = 0; i < SORTS; i++) if (v == WORDS[i]) g_choice[w] = (Sort)i; if (v == "trunk" || v == "added") g_choice[w] = S_FIXED; }  // up to 0.4.0
+            if (k == std::string("weapons_") + WHO[w]) { for (int i = 0; i < WEAPON_SORTS; i++) if (v == WEAPON_WORDS[i]) g_weapon_sort[w] = (WeaponSort)i; }
         }
         if (k == "wardrobe" && (v == "0" || v == "1")) g_wardrobe = v == "1";
+        if (k == "prompt" && (v == "0" || v == "1")) g_prompt = v == "1";
         if (k == "stick" && (v == "0" || v == "1")) g_stick = v == "1";
         if (k == "key") { if (v == "none") g_key = 0; else if (v.size() == 1 && ((v[0] >= 'a' && v[0] <= 'z') || (v[0] >= '0' && v[0] <= '9'))) g_key = v[0] >= 'a' ? v[0] - 32 : v[0]; }
         if (k == "prompt_x" || k == "prompt_y") { char* end; double n = strtod(v.c_str(), &end); if (end != v.c_str() && !*end && n >= 0 && n <= 100) (k == "prompt_x" ? g_x : g_y) = (LONG)(n * 10 + 0.5); }
     });
-    if (was.sort != g_choice[who()].sort || was.reverse != g_choice[who()].reverse) g_again = true;
-    for (int w = 0; w < 2; w++) say("settings: %s sort=%s reverse=%d", WHO[w], WORDS[g_choice[w].sort], g_choice[w].reverse);
+    if (was != g_choice[who()]) g_again = true;
+    for (int w = 0; w < 2; w++) say("settings: %s sort=%s weapons=%s", WHO[w], WORDS[g_choice[w]], WEAPON_WORDS[g_weapon_sort[w]]);
     if (!g_wardrobe) say("settings: wardrobe left in the game's order");
     if (!g_stick) say("settings: right stick off");
+    if (!g_prompt) say("settings: no text on the wheel");
 }
 static void save_sort() {  // only the line of the character being played changes
-    const std::string name = std::string("sort_") + WHO[who()], now = name + "=" + WORDS[g_choice[who()].sort];
+    const std::string name = std::string("sort_") + WHO[who()], now = name + "=" + WORDS[g_choice[who()]];
     std::string p = path(INI), t = read_file(p), r; bool done = false; if (t.empty() && stamp(p)) { say("settings: could not read OutfitOrder.ini, sort not saved"); return; }
     each_line(t, [&](std::string l) { std::string k, v; if (line_value(l, &k, &v) && k == name) { if (done) return; done = true; l = now + (l.back() == '\r' ? "\r" : ""); } r += l + "\n"; });
     if (!done) r += now + "\r\n";
@@ -109,15 +121,17 @@ static bool g_keep = false;  // the file is there but could not be read: never r
 static void load_history() {
     if (stamp(path(PAST)) && read_file(path(PAST)).empty()) { g_keep = true; say("could not read %s: it will not be changed until the next start", PAST); return; }
     each_line(read_file(path(PAST)), [](const std::string& l) {
-        u32 who, key, added, worn, gone; if (sscanf(l.c_str(), "%8x %8x %u %u %u", &who, &key, &added, &worn, &gone) != 5) return;
-        g_past[who][key] = {added, worn, gone != 0}; g_clock = std::max(g_clock, std::max(added, worn));
+        u32 who, key, added, worn; if (sscanf(l.c_str(), "weapon %8x %8x %u %u", &who, &key, &added, &worn) == 4) { g_weapons[who][key] = {added, worn}; g_clock = std::max(g_clock, std::max(added, worn)); return; }
+        if (sscanf(l.c_str(), "%8x %8x %u %u", &who, &key, &added, &worn) != 4) return;
+        g_past[who][key] = {added, worn}; g_clock = std::max(g_clock, std::max(added, worn));
     });
     for (auto& w : g_past) { u32 best = 0; for (auto& p : w.second) if (p.second.worn > best) { best = p.second.worn; g_last_worn[w.first] = p.first; } }
 }
 static void save_history() {
     if (g_keep) return;
-    std::string t = "# Outfit Order: when each outfit was added and last worn. Character, outfit, added, worn (higher = more recent), taken out. Delete this file to start again.\r\n"; char b[96];
-    for (auto& w : g_past) for (auto& p : w.second) { snprintf(b, sizeof b, "%08X %08X %u %u %d\r\n", w.first, p.first, p.second.added, p.second.worn, p.second.gone); t += b; }
+    std::string t = "# Loadout Order: when each outfit was added and last worn. Character, outfit, added, worn (higher = more recent), 0. Weapon: character, weapon, first seen, last used. Delete this file to start again.\r\n"; char b[96];
+    for (auto& w : g_past) for (auto& p : w.second) { snprintf(b, sizeof b, "%08X %08X %u %u 0\r\n", w.first, p.first, p.second.added, p.second.worn); t += b; }
+    for (auto& w : g_weapons) for (auto& p : w.second) { snprintf(b, sizeof b, "weapon %08X %08X %u %u\r\n", w.first, p.first, p.second.first, p.second.used); t += b; }
     if (!write_file(path(PAST), t)) say("could not write %s", PAST);
 }
 // Names typed with More Saved Outfits and Rename: the game only knows their number, the text is in that mod's file.
@@ -130,9 +144,54 @@ static void typed_names() {
 #include "wardrobe.h"
 
 // ---- sorting ----
+// The words of a label as the player sees them. VISE only gives the game's own: when another mod changed them (Realistic Guns renames the weapons),
+// VISE leaves that out. So the mod asks the game, as the game does in its own "does this label exist": lock, look up, unlock. The lookup is only
+// used if that function is, byte for byte, the known one: its bytes hold the way to the four addresses. Otherwise, or without words: VISE's answer.
+static const u64 R_EXISTS = 0x1CD5270, R_TEXT_LOCK = 0xAB444B8, R_LOCK = 0x4B40, R_UNLOCK = 0x4D9DAB0, R_WORDS = 0x375D280, ANY_TEXTS = 0xFFFFFFFF00000000ULL;
+static const u8 S_EXISTS[74] = {0x56,0x57,0x53,0x48,0x83,0xEC,0x30,0x48,0x8D,0x3D,0x3A,0xF2,0xE6,0x08,0x89,0xCE,0x48,0x89,0xF9,0xE8,0xB8,0xF8,0x32,0xFE,0x48,0xB8,0x00,0x00,0x00,0x00,0xFF,0xFF,0xFF,0xFF,0x48,0x8D,0x4C,0x24,0x28,0x89,0xF2,0x41,0xB0,0x01,0x48,0x89,0x01,0xE8,0xDC,0x7F,0xA8,0x01,0x48,0x85,0xC0,0x48,0x89,0xF9,0x0F,0x95,0xC3,0xE8,0xFE,0x87,0x0C,0x03,0x89,0xD8,0x48,0x83,0xC4,0x30,0x5B,0x5F};
+static int words_locked(u64 base, u32 label, char* out, int size) {  // length, 0 without words, -1 after a fault
+    typedef void (*LockFn)(void*); typedef const char* (*WordsFn)(const u64*, u32, bool); void* lock = (void*)(base + R_TEXT_LOCK); int n = 0;
+    __try {
+        ((LockFn)(base + R_LOCK))(lock);
+        __try { const u64 any = ANY_TEXTS; const char* w = ((WordsFn)(base + R_WORDS))(&any, label, true); if (w) { while (n < size - 1 && w[n]) { out[n] = w[n]; n++; } if (w[n]) n = 0; } }
+        __finally { ((LockFn)(base + R_UNLOCK))(lock); }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { n = -1; }
+    out[n > 0 ? n : 0] = 0; return n;
+}
+static std::string shown_text(u32 label) {  // game thread
+    static int state = 0; static u64 base = 0; const vise_host_api_v1* h = g_host; char t[512] = ""; u64 v = 0;
+    if (!state && h) {
+        vise_target_image_info_v1 game = {}; game.size = sizeof game; u8 now[sizeof S_EXISTS];
+        state = h->target_image && h->target_image(h->ctx, &game) == VISE_OK && peek(game.base_address + R_EXISTS, now, sizeof now) && !memcmp(now, S_EXISTS, sizeof now) ? 1 : -1;
+        base = game.base_address; say(state > 0 ? "names: as shown by the game" : "names: the game's own, a name changed by another mod is not seen");
+    }
+    int n = state > 0 ? words_locked(base, label, t, sizeof t) : 0;
+    if (n < 0) { state = -1; say("names: error in the game's texts, the game's own names from now on"); }
+    if (n <= 0) { t[0] = 0; if (!native(N_LABEL, {label, (u64)t, sizeof t}, &v) || !v || v >= sizeof t) t[0] = 0; t[sizeof t - 1] = 0; }
+    std::string s = t; for (size_t i; (i = s.find("\xC2\xA0")) != std::string::npos;) s.replace(i, 2, " ");  // the space that does not break the line: sorted like any other
+    return s;
+}
 static void need_name(u32 k) { if (k && !g_names.count(k) && std::find(g_ask.begin(), g_ask.end(), k) == g_ask.end()) g_ask.push_back(k); }
-static void name_slots(std::vector<Outfit>& v) { for (Outfit& o : v) if (o.slot) { auto s = g_slots.find((u64)g_who << 32 | o.slot); if (s != g_slots.end()) { o.label = s->second.label; o.number = s->second.number; } } }
-static void need_names(const std::vector<Outfit>& v) { for (const Outfit& o : v) { need_name(o.label); if (o.slot) g_slot_ask.push_back({g_who, o.slot, o.key}); else need_name(o.key); } }
+static void ask_item(u32 k) { if (std::find(g_item_ask.begin(), g_item_ask.end(), k) == g_item_ask.end()) g_item_ask.push_back(k); }
+static void name_slots(std::vector<Outfit>& v) { for (Outfit& o : v) if (!o.slot) { auto s = g_item_label.find(o.key); if (s != g_item_label.end() && s->second) o.label = s->second; } else { auto s = g_slots.find((u64)g_who << 32 | o.slot); if (s != g_slots.end()) { o.label = s->second.label; o.number = s->second.number; } } }
+static void need_names(const std::vector<Outfit>& v) { for (const Outfit& o : v) { need_name(o.label); if (o.slot) g_slot_ask.push_back({g_who, o.slot, o.key}); else { need_name(o.key); if (!g_item_label.count(o.key)) ask_item(o.key); } } }
+// An outfit of the story is an item of the game's database, or a set of items. As the wheel does: the short title if there is one, otherwise the name; without any data, the item is the label.
+static const u64 N_IS_ITEM = 0x77CCC02E92A2AE4EULL, N_IS_SET = 0x916359D1BCF77ED5ULL, N_ITEM_TEXTS = 0x2398539F4790833DULL, N_SET_TEXTS = 0xC8D72D9C8B3C4EF6ULL;
+static const u32 TITLE_TEXT = 0x00DCA6E6, NAME_TEXT = 0x73186832;
+static u32 item_label(u32 item) {  // game thread
+    u64 r[2] = {}, data[3] = {}; u64 texts = 0;
+    if (native2(N_IS_ITEM, {item, 0}, r) && (r[0] & 0xFF)) texts = N_ITEM_TEXTS; else if (native2(N_IS_SET, {item, 0}, r) && (r[0] & 0xFF)) texts = N_SET_TEXTS; else return 0;
+    if (!native2(texts, {item, (u64)data, 0}, r) || !(r[0] & 0xFF) || (!data[1] && !data[2])) return item;
+    u32 n = 0, step = 0, name = 0; if (!get(data[2] + 8, &n) || !get(data[2] + 16, &step) || n > 256 || step < 8 || step > 256) return 0;  // an array of the script: number of items, size of one, items from +28h
+    for (u32 i = 0; i < n; i++) { u32 p[2]; if (!get(data[2] + 0x28 + (u64)i * step, &p)) break; if (p[1] == TITLE_TEXT && p[0]) return p[0]; if (p[1] == NAME_TEXT && !name) name = p[0]; }
+    return name;
+}
+static void ask_items() {
+    for (int i = 0; i < 8 && !g_item_ask.empty(); i++) {
+        const u32 k = g_item_ask.back(), l = item_label(k); g_item_ask.pop_back(); g_item_label[k] = l; need_name(l); g_again = true;
+        static int told = 0; if (told++ < 80) say("item %08X: label %08X", k, l);
+    }
+}
 static void ask_slots() {  // game thread
     static const u32 FIXED[4][2] = {{0x1D58649E, 0xB8A5D2B2}, {0x687CB981, 0xB8A5D2B2}, {0x41E5E6B6, 0x7EA06CD0}, {0x44A72B72, 0xA09CDC81}};  // scuba gear (two), gymwear, swimwear: the script names them itself
     for (const Slot& s : g_slot_ask) {
@@ -148,17 +207,18 @@ static void ask_slots() {  // game thread
     }
     g_slot_ask.clear();
 }
+#include "weapons.h"
 static void dump(const char* what, u64 a) { u64 q[8]; if (peek(a, q, sizeof q)) say("  %s %llX: %llX %llX %llX %llX %llX %llX %llX %llX", what, a, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]); else say("  %s %llX: not readable", what, a); }
 // Tells what is in the list, item by item, once for each different list. True if it was told.
 static bool describe(const List& li, int sel) {
-    static std::vector<u64> seen; const Choice& c = g_choice[who()]; std::vector<Outfit> v; std::vector<std::string> lines; char b[256];
-    u64 id = 0xcbf29ce484222325ULL; auto mix = [&](u64 x) { id = (id ^ x) * 0x100000001b3ULL; }; mix(g_who); mix(c.sort * 2 + c.reverse); mix(li.count); mix(sel);
+    static std::vector<u64> seen; const Sort sort = g_choice[who()]; std::vector<Outfit> v; std::vector<std::string> lines; char b[256];
+    u64 id = 0xcbf29ce484222325ULL; auto mix = [&](u64 x) { id = (id ^ x) * 0x100000001b3ULL; }; mix(g_who); mix(sort); mix(li.count); mix(sel);
     for (int i = 0; i < li.count; i++) {
         Fields f; u64 q[7] = {}; const char* mark = i == sel ? " (selected)" : "";
         if (!get(li.all[i] + g_layout.object, &f)) { snprintf(b, sizeof b, "  %d: not readable", i); mix(1); }
         else if (like_outfit(f)) {
-            std::vector<Outfit> one = {{li.all[i], f.key, f.label, i, 0, 0}}; bool twice = false; for (const Outfit& o : v) twice |= o.key == f.key;
-            snprintf(b, sizeof b, "  %d: outfit %08X label %08X \"%.100s\"%s%s", i, f.key, f.label, name_of(one[0], g_names).c_str(), twice ? " (same as another)" : "", mark);
+            std::vector<Outfit> one = {{li.all[i], f.key, f.label, i, 0, 0}}; bool twice = false; for (const Outfit& o : v) twice |= o.key == f.key; name_slots(one);
+            snprintf(b, sizeof b, "  %d: outfit %08X label %08X \"%.100s\"%s%s", i, f.key, one[0].label, name_of(one[0], g_names).c_str(), twice ? " (same as another)" : "", mark);
             v.push_back(one[0]); mix(f.key);
         } else if (like_saved(f)) {
             Saved s = as_saved(f); std::vector<Outfit> one = {{li.all[i], s.key, 0, i, s.slot, 0}}; name_slots(one); bool twice = false; for (const Outfit& o : v) twice |= o.key == s.key;
@@ -173,7 +233,7 @@ static bool describe(const List& li, int sel) {
     }
     need_names(v);
     if (seen.size() >= 40 || std::find(seen.begin(), seen.end(), id) != seen.end()) return false;
-    seen.push_back(id); say("sorting: %d items, %d like outfits, character %08X (%s), sort=%s reverse=%d", li.count, (int)v.size(), g_who, who() < 2 ? WHO[who()] : "unknown", WORDS[c.sort], c.reverse);
+    seen.push_back(id); say("sorting: %d items, %d like outfits, character %08X (%s), sort=%s", li.count, (int)v.size(), g_who, who() < 2 ? WHO[who()] : "unknown", sort == TRUNK ? "trunk" : WORDS[sort]);
     for (const std::string& l : lines) say("%s", l.c_str());
     return true;
 }
@@ -190,7 +250,7 @@ static void on_list(u64 list, u64 selected) {  // the script has just listed the
     if (v.empty()) { if (tell) say("sorting: fewer than two different outfits: nothing to sort"); return; }
     u32 worn = 0; g_trunk.clear(); for (const Outfit& o : v) { g_trunk.push_back(o.key); if (o.place == sel) worn = o.key; }
     if (g_who) g_save |= note(g_past[g_who], &g_clock, g_trunk, worn, &g_last_worn[g_who]);
-    order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
+    order(v, g_choice[who()], g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now) && now != sel) *(volatile int*)selected = now;
     if (tell) { std::string s; char b[16]; for (const Outfit& o : v) { snprintf(b, sizeof b, " %d", o.place); s += b; } say("sorting: outfits now in this order (numbers above):%.300s", s.c_str()); }
     // the game can list the trunk again while the wheel is open: if the wheel is not near on the stack that time, the one we had is still the one
@@ -209,7 +269,7 @@ static bool wheel_open() {
 static bool sort_open_wheel() {
     List li; int sel; u64 at = g_wheel.slot + g_layout.object + 8; if (!read_list(g_wheel.list, g_layout, &li) || !get(at, &sel)) return false;
     std::vector<Outfit> v = outfits(li, g_layout, 0); if (v.empty()) return false; name_slots(v);
-    order(v, g_choice[who()].sort, g_choice[who()].reverse, g_trunk, g_names, g_past[g_who]);
+    order(v, g_choice[who()], g_trunk, g_names, g_past[g_who]);
     int now = sel; if (place(li, v, &now)) {
         if (now != sel) *(volatile int*)at = now;
         static int told = 0; if (told++ < 20) { std::string s; for (const Outfit& o : v) s += " \"" + name_of(o, g_names) + "\""; say("sorting: open wheel now in this order:%.300s", s.c_str()); }
@@ -225,10 +285,11 @@ static void my_native(Call* c) {  // the game calls it without arguments: only o
 
 // ---- command on screen ----
 enum Pad { KEYBOARD, XBOX, PLAYSTATION };
-static volatile LONG g_shown = -1, g_french = 0, g_pad = XBOX; static volatile LONG64 g_until = 0;  // shown: the sort and reverse in one number
-static std::string words(LONG s) {  // s: the sort and reverse in one number
-    static const char* const T[2][SORTS] = {{"TRUNK ORDER", "ALPHABETICAL", "DATE ADDED", "LAST WORN"}, {"ORDRE DU COFFRE", "ALPHAB\xC3\x89TIQUE", "DATE D'AJOUT", "DERNI\xC3\x88RE PORT\xC3\x89" "E"}};
-    return std::string(g_french ? "TRIER : " : "SORT: ") + T[g_french ? 1 : 0][s / 2 % SORTS] + (s % 2 ? g_french ? " (INVERS\xC3\x89)" : " (REVERSED)" : "");
+static volatile LONG g_shown = -1, g_french = 0, g_pad = XBOX; static volatile LONG64 g_until = 0;  // shown: the sort, and BLOCKED when the weapons cannot be changed
+static const LONG BLOCKED = 16;
+static std::string words(LONG s) {
+    static const char* const T[2][SORTS] = {{"FIXED", "ALPHABETICAL", "LAST WORN"}, {"FIG\xC3\x89", "ALPHAB\xC3\x89TIQUE", "DERNI\xC3\x88RE PORT\xC3\x89" "E"}};
+    return std::string(g_french ? "TRIER : " : "SORT: ") + T[g_french ? 1 : 0][s % BLOCKED % SORTS] + (s < BLOCKED ? "" : g_french ? " (ARMES : ORDRE DU JEU)" : " (WEAPONS: GAME ORDER)");
 }
 static const u32 CANVAS_NEEDS = offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*);
 static struct { u32 id; std::string what; Picture p; void* ctx; void(VISE_CALL* destroy)(void*, uint32_t); } g_canvas = {};  // the picture VISE holds: made again only when it changes
@@ -311,8 +372,8 @@ static void prompt(bool open, bool changed) {
     if (open && at != seen) { static int told = 0; seen = at; if (told++ < 40) say("wheel: direction %d%s", at, at == OUTFITS ? " (outfits): the command is shown" : ""); }
     if (!on || who() > 1) { InterlockedExchange(&g_shown, -1); tell_script(false); return; }
     const Pad pad = native(N_KEYBOARD, {0}, &kb) && (kb & 1) ? KEYBOARD : sony ? PLAYSTATION : XBOX;
-    if (pad == KEYBOARD ? !g_key || !g_keys.id : !g_stick) { InterlockedExchange(&g_shown, -1); tell_script(false); return; }  // turned off
-    const Choice& c = g_choice[who()]; const LONG what = c.sort * 2 + c.reverse;
+    if (!g_prompt || (pad == KEYBOARD ? !g_key || !g_keys.id : !g_stick)) { InterlockedExchange(&g_shown, -1); tell_script(false); return; }  // turned off
+    const LONG what = g_choice[who()] + (g_weapons_off && g_weapon_sort[who()] != W_GAME ? BLOCKED : 0);
     // drawn by this mod: the game takes a command of ours while the wheel is open, but does not show it
     InterlockedExchange(&g_pad, pad); InterlockedExchange64(&g_until, (LONG64)now + 500); InterlockedExchange(&g_shown, what); tell_script(pad != KEYBOARD);
 }
@@ -328,24 +389,27 @@ static void tick() {
     static ULONGLONG slow = 0; static bool down = true; ULONGLONG now = GetTickCount64();
     hook_native();
     u64 played; if (native(N_CHARACTER, {0}, &played)) g_who = (u32)played;  // every time: the outfits of one must never count for the other
+    hook_rank(); weapons_tick();
     bool open = wheel_open();
     if (now - slow >= 1000) {
         slow = now; u64 v;
         if (native(N_LANGUAGE, {}, &v)) g_french = (u32)v == joaat("fr") || (u32)v == joaat("fr-fr");
         settings(); typed_names(); wardrobe_ask();
         if (g_save) { g_save = false; save_history(); }
+        static int turn = 0; if (++turn % 5 == 0) for (auto& w : g_weapons) for (auto& p : w.second) { auto l = g_item_label.find(p.first); if (l != g_item_label.end() && l->second && std::find(g_ask.begin(), g_ask.end(), l->second) == g_ask.end()) g_ask.push_back(l->second); }  // another mod can rename the weapons at any time (Realistic Guns)
     }
-    ask_slots();
+    ask_slots(); ask_items();
     for (int i = 0; i < 8 && !g_ask.empty(); i++) {
-        char t[512] = ""; u64 n = 0; u32 k = g_ask.back(); g_ask.pop_back();
-        bool ok = native(N_LABEL, {k, (u64)t, sizeof t}, &n) && n && n < sizeof t; t[sizeof t - 1] = 0; g_names[k] = ok ? t : ""; g_again = true;
-        static int told = 0; if (told++ < 40) say("name %08X: \"%s\"", k, g_names[k].c_str());
+        const u32 k = g_ask.back(); g_ask.pop_back(); const std::string now_named = shown_text(k); auto had = g_names.find(k); if (had != g_names.end() && had->second == now_named) continue;
+        g_names[k] = now_named; g_again = true;
+        static int told = 0; if (told++ < 120) say("name %08X: \"%s\"", k, g_names[k].c_str());
     }
-    bool hit = InterlockedExchange(&g_key_hit, 0) && open, changed = false; const char* by = "key";
-    if (open && g_stick) { bool d = stick_down(); if (d && !down) { hit = true; by = "right stick"; } down = d; } else down = true;  // held before the wheel opened: does not count
+    const int at = open ? direction(g_wheel, g_layout) : -1; const bool here = open && (at == OUTFITS || at < 0);  // not while the player is on the masks, the bag...
+    bool hit = InterlockedExchange(&g_key_hit, 0) && here, changed = false; const char* by = "key";
+    if (here && g_stick) { bool d = stick_down(); if (d && !down) { hit = true; by = "right stick"; } down = d; } else down = true;  // held before being on the outfits: does not count
     if (hit && who() < 2) {
         settings();  // a change made just now, before the file is written again
-        Sort& sort = g_choice[who()].sort; const Sort was = sort; sort = (Sort)((sort + 1) % SORTS);
+        Sort& sort = g_choice[who()]; const Sort was = sort; sort = (Sort)((sort + 1) % SORTS);
         if (sort_open_wheel()) { changed = true; say("%s: %s sort=%s", by, WHO[who()], WORDS[sort]); save_sort(); g_again = false; } else sort = was;  // no trunk in this wheel
     }
     prompt(open, changed);
@@ -367,5 +431,5 @@ static void stop_sorting() {  // VISE has already removed the hook: the script's
     if (g_button_event.id && h->unsubscribe_event) h->unsubscribe_event(h->ctx, g_button_event);
     if (g_keys.id && h->unregister_key) h->unregister_key(h->ctx, g_keys); if (g_hud.id) h->unregister_hud(h->ctx, g_hud); if (g_tick.id) h->unregister_tick(h->ctx, g_tick);
     drop_canvas();
-    Lock l; if (g_save) save_history(); g_save = false; g_has_wheel = false; g_host = 0; InterlockedExchange(&g_hooked, 0);
+    Lock l; if (g_save) save_history(); g_save = false; g_has_wheel = false; g_host = 0; InterlockedExchange(&g_hooked, 0); g_ranked = false; g_inventory = 0;
 }
