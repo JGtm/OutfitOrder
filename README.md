@@ -1,5 +1,7 @@
 # Outfit Order
 
+![Outfit Order: outfit 3 stays outfit 3](docs/poster.jpg)
+
 **Your outfits, in the order you want.** Story mode only.
 
 - **In the item wheel, trunk outfits stay where you put them.** In the game, the outfit you are wearing jumps to the first place and all the
@@ -10,14 +12,14 @@
 
 *[Version française](README.fr.md)*
 
-![Outfit 3 is worn. The game shows 3, 1, 2, 4, 5. With Outfit Order, 1, 2, 3, 4, 5](docs/order.png)
-
 | You wear outfit 3 of 5 | What the wheel shows |
 |---|---|
 | The game | **3**, 1, 2, 4, 5 |
 | With Outfit Order | 1, 2, **3**, 4, 5 |
 
 ## Sorting
+
+![The item wheel on an outfit, with "Sort: alphabetical" at the bottom right](docs/wheel.jpg)
 
 With the wheel open on your outfits, **click the right stick** to go to the next order. On the keyboard, press **T**. The button
 and the current order show at the bottom right of the screen, above the game's own commands, and the selected outfit stays selected. **Jason and Lucia each have their own order.**

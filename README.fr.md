@@ -1,5 +1,7 @@
 # Outfit Order
 
+![Outfit Order : la tenue 3 reste la tenue 3](docs/poster.jpg)
+
 **Les tenues, dans l'ordre voulu.** Mode histoire uniquement.
 
 - **Dans la roue des objets, les tenues du coffre restent à leur place.** Dans le jeu, la tenue portée saute en première position et
@@ -16,6 +18,8 @@
 | Avec Outfit Order | 1, 2, **3**, 4, 5 |
 
 ## Trier les tenues
+
+![La roue des objets sur une tenue, avec le tri en cours en bas à droite](docs/wheel.jpg)
 
 Roue ouverte sur les tenues, **cliquer sur le stick droit** pour passer à l'ordre suivant, ou appuyer sur **T** au clavier. La touche et l'ordre en cours s'affichent en bas à droite de l'écran, au-dessus des commandes du jeu, et
 la tenue choisie reste la même. **Jason et Lucia ont chacun leur ordre.**
